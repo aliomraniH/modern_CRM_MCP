@@ -67,7 +67,7 @@ MCP_SERVER_PORT: int = int(_get_optional("MCP_SERVER_PORT", "8080"))
 
 SHEETS_SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
-    "https://www.googleapis.com/auth/drive.readonly",
+    "https://www.googleapis.com/auth/drive",          # Full Drive access for creating/sharing files
 ]
 
 GMAIL_SCOPES = [
@@ -76,7 +76,11 @@ GMAIL_SCOPES = [
     "https://www.googleapis.com/auth/gmail.compose",
 ]
 
-ALL_SCOPES = SHEETS_SCOPES + GMAIL_SCOPES
+DOCS_SCOPES = [
+    "https://www.googleapis.com/auth/documents",      # Google Docs API
+]
+
+ALL_SCOPES = SHEETS_SCOPES + GMAIL_SCOPES + DOCS_SCOPES
 
 
 def validate_config():
