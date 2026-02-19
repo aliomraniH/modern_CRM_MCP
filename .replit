@@ -1,0 +1,10 @@
+run = "python main.py"
+entrypoint = "main.py"
+
+[deployment]
+run = "python main.py"
+deploymentTarget = "cloudrun"
+
+[[ports]]
+localPort = 8080
+externalPort = 80
