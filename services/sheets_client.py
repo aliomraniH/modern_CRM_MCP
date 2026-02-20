@@ -15,7 +15,6 @@ import gspread
 
 from config import get_spreadsheet_id
 from services.google_auth import get_sheets_credentials
-from models.contact import ContactRecord
 
 logger = logging.getLogger(__name__)
 

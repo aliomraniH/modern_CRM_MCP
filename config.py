@@ -61,7 +61,8 @@ GMAIL_APP_PASSWORD: str = _get_optional("GMAIL_APP_PASSWORD")
 
 # --- Server ---
 
-MCP_SERVER_PORT: int = int(_get_optional("MCP_SERVER_PORT", "8080"))
+_port_str = _get_optional("MCP_SERVER_PORT", "8080")
+MCP_SERVER_PORT: int = int(_port_str) if _port_str.strip() else 8080
 
 # --- Google API Scopes ---
 

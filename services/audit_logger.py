@@ -13,7 +13,6 @@ Entries are written to:
   - Optionally a Google Sheet tab called "_audit_log" if AUDIT_LOG_TO_SHEET=true
 """
 
-import json
 import logging
 import threading
 import time
@@ -21,7 +20,7 @@ import uuid
 from collections import deque
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Optional
+from typing import Optional
 
 logger = logging.getLogger("audit")
 

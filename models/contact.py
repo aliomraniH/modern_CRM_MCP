@@ -1,10 +1,9 @@
 """Pydantic models for CRM contacts and email records."""
 
-from datetime import datetime, timezone
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 
 
 class ContactStatus(str, Enum):
