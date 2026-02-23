@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Google Workspace CRM - Settings</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #f0f2f5;
+    color: #1a1a2e;
+    min-height: 100vh;
+  }
+  .header {
+    background: linear-gradient(135deg, #1a73e8, #4285f4);
+    color: white;
+    padding: 24px 32px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+  }
+  .header h1 { font-size: 24px; font-weight: 600; }
+  .header p { font-size: 14px; opacity: 0.85; margin-top: 4px; }
+  .container { max-width: 900px; margin: 24px auto; padding: 0 16px; }
+
+  .card {
+    background: white;
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 20px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+    border: 1px solid #e0e0e0;
+  }
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+  .card-header h2 {
+    font-size: 18px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .status-badge {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+  .status-connected { background: #e6f4ea; color: #137333; }
+  .status-disconnected { background: #fce8e6; color: #c5221f; }
+  .status-pending { background: #fef7e0; color: #b06000; }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 20px;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .btn:hover { transform: translateY(-1px); box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
+  .btn-primary { background: #1a73e8; color: white; }
+  .btn-danger { background: #ea4335; color: white; }
+  .btn-secondary { background: #f1f3f4; color: #5f6368; border: 1px solid #dadce0; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
+
+  .info-row {
+    display: flex;
+    align-items: center;
+    padding: 8px 0;
+    font-size: 14px;
+    color: #5f6368;
+    gap: 8px;
+  }
+  .info-row strong { color: #1a1a2e; min-width: 120px; }
+
+  .input-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .input-group label {
+    font-size: 13px;
+    font-weight: 600;
+    color: #5f6368;
+  }
+  .input-group input {
+    padding: 10px 12px;
+    border: 1px solid #dadce0;
+    border-radius: 8px;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .input-group input:focus { border-color: #1a73e8; box-shadow: 0 0 0 2px rgba(26,115,232,0.2); }
+
+  .help-text {
+    font-size: 12px;
+    color: #80868b;
+    margin-top: 4px;
+    line-height: 1.5;
+  }
+
+  .sheets-list {
+    max-height: 300px;
+    overflow-y: auto;
+    border: 1px solid #e0e0e0;
+    border-radius: 8px;
+    margin-top: 12px;
+  }
+  .sheet-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid #f0f0f0;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .sheet-item:hover { background: #f8f9fa; }
+  .sheet-item:last-child { border-bottom: none; }
+  .sheet-item.selected { background: #e8f0fe; border-left: 3px solid #1a73e8; }
+  .sheet-item .sheet-name { font-weight: 500; font-size: 14px; }
+  .sheet-item .sheet-meta { font-size: 12px; color: #80868b; }
+
+  .mcp-url-box {
+    background: #f8f9fa;
+    border: 1px solid #dadce0;
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-family: 'Fira Code', monospace;
+    font-size: 13px;
+    word-break: break-all;
+    color: #1a73e8;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .mcp-url-box button {
+    padding: 6px 12px;
+    background: #1a73e8;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .collapsible-content { display: none; margin-top: 12px; }
+  .collapsible-content.open { display: block; }
+
+  .step-instructions {
+    background: #f8f9fa;
+    border-radius: 8px;
+    padding: 16px;
+    margin: 12px 0;
+    font-size: 13px;
+    line-height: 1.7;
+  }
+  .step-instructions ol { padding-left: 20px; }
+  .step-instructions code {
+    background: #e8eaed;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: monospace;
+    font-size: 12px;
+  }
+
+  .loading { text-align: center; padding: 20px; color: #80868b; }
+  .error-msg { color: #ea4335; font-size: 13px; margin-top: 8px; }
+  .success-msg { color: #137333; font-size: 13px; margin-top: 8px; }
+
+  .icon { font-size: 20px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Google Workspace CRM</h1>
+  <p>Settings &amp; Connection Manager</p>
+</div>
+
+<div class="container">
+
+  <!-- MCP Endpoint -->
+  <div class="card">
+    <div class="card-header">
+      <h2><span class="icon">&#128279;</span> MCP Endpoint</h2>
+    </div>
+    <p style="font-size:14px;color:#5f6368;margin-bottom:12px">Use this URL to connect Claude, ChatGPT, or any MCP client:</p>
+    <div class="mcp-url-box">
+      <span id="mcpUrl">{{mcp_url}}</span>
+      <button onclick="copyMcpUrl()">Copy</button>
+    </div>
+  </div>
+
+  <!-- Service Account -->
+  <div class="card">
+    <div class="card-header">
+      <h2><span class="icon">&#128273;</span> Service Account</h2>
+      <span id="saBadge" class="status-badge {{sa_status}}"></span>
+    </div>
+    <div id="saInfo"></div>
+  </div>
+
+  <!-- Gmail OAuth -->
+  <div class="card">
+    <div class="card-header">
+      <h2><span class="icon">&#9993;</span> Gmail Connection</h2>
+      <span id="gmailBadge" class="status-badge"></span>
+    </div>
+    <div id="gmailContent"></div>
+  </div>
+
+  <!-- Google Sheets -->
+  <div class="card">
+    <div class="card-header">
+      <h2><span class="icon">&#128196;</span> Google Sheets</h2>
+      <span id="sheetsBadge" class="status-badge"></span>
+    </div>
+    <div id="sheetsContent"></div>
+  </div>
+
+</div>
+
+<script>
+const SA_STATUS = "{{sa_status}}";
+const SA_EMAIL = "{{sa_email}}";
+const GMAIL_STATUS = "{{gmail_status}}";
+const OAUTH_CONFIGURED = {{oauth_configured}};
+const SHEET_STATUS = "{{sheet_status}}";
+const SHEET_NAME = "{{sheet_name}}";
+const SHEET_ID = "{{sheet_id}}";
+const REDIRECT_URI = "{{redirect_uri}}";
+
+function copyMcpUrl() {
+  const url = document.getElementById("mcpUrl").textContent;
+  navigator.clipboard.writeText(url).then(() => {
+    const btn = event.target;
+    btn.textContent = "Copied!";
+    setTimeout(() => btn.textContent = "Copy", 2000);
+  });
+}
+
+function renderServiceAccount() {
+  const badge = document.getElementById("saBadge");
+  const info = document.getElementById("saInfo");
+  if (SA_STATUS === "connected") {
+    badge.className = "status-badge status-connected";
+    badge.textContent = "Connected";
+    info.innerHTML = `<div class="info-row"><strong>Email:</strong> ${SA_EMAIL}</div>
+      <p class="help-text">This service account is used for Google Sheets, Drive, and Docs access.</p>`;
+  } else {
+    badge.className = "status-badge status-disconnected";
+    badge.textContent = "Not Configured";
+    info.innerHTML = `<p class="error-msg">No service account JSON found. Upload it to the data/ directory.</p>`;
+  }
+}
+
+function renderGmail() {
+  const badge = document.getElementById("gmailBadge");
+  const content = document.getElementById("gmailContent");
+
+  if (GMAIL_STATUS === "connected") {
+    badge.className = "status-badge status-connected";
+    badge.textContent = "Connected";
+    content.innerHTML = `
+      <p style="font-size:14px;color:#5f6368;margin-bottom:12px">Gmail is connected via OAuth2. You can send, read, and search emails.</p>
+      <button class="btn btn-danger" onclick="disconnectGmail()">Disconnect Gmail</button>`;
+  } else {
+    badge.className = "status-badge status-disconnected";
+    badge.textContent = "Not Connected";
+
+    if (OAUTH_CONFIGURED) {
+      content.innerHTML = `
+        <p style="font-size:14px;color:#5f6368;margin-bottom:12px">OAuth credentials are configured. Click below to authorize Gmail access.</p>
+        <a href="/auth/gmail" class="btn btn-primary">Connect Gmail</a>`;
+    } else {
+      content.innerHTML = `
+        <p style="font-size:14px;color:#5f6368;margin-bottom:12px">Set up OAuth2 credentials to connect your Gmail account.</p>
+        <button class="btn btn-secondary" onclick="toggleOAuthSetup()">Set Up OAuth Credentials</button>
+        <div id="oauthSetup" class="collapsible-content">
+          <div class="step-instructions">
+            <ol>
+              <li>Go to <a href="https://console.cloud.google.com/apis/credentials" target="_blank">Google Cloud Console &rarr; Credentials</a></li>
+              <li>Click <strong>Create Credentials</strong> &rarr; <strong>OAuth client ID</strong></li>
+              <li>Application type: <strong>Web application</strong></li>
+              <li>Add this as an <strong>Authorized redirect URI</strong>:<br>
+                <code>${REDIRECT_URI}</code></li>
+              <li>Download the JSON file, or copy the Client ID and Secret</li>
+            </ol>
+          </div>
+          <h3 style="font-size:15px;margin:16px 0 8px;font-weight:600;">Option 1: Upload OAuth JSON File</h3>
+          <p class="help-text" style="margin-bottom:8px">Upload the <code>credentials.json</code> file downloaded from Google Cloud Console.</p>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <label class="btn btn-primary" style="margin:0;cursor:pointer">
+              Choose JSON File
+              <input type="file" id="oauthJsonFile" accept=".json,application/json" style="display:none" onchange="handleOAuthFileSelect(this)">
+            </label>
+            <span id="oauthFileName" style="font-size:13px;color:#5f6368"></span>
+          </div>
+          <div id="oauthFileMsg" style="margin-top:8px"></div>
+          <hr style="margin:20px 0;border:none;border-top:1px solid #e0e0e0">
+          <h3 style="font-size:15px;margin:0 0 8px;font-weight:600;">Option 2: Enter Manually</h3>
+          <div class="input-group">
+            <label>OAuth Client ID</label>
+            <input type="text" id="oauthClientId" placeholder="xxxxxxxxxxxx.apps.googleusercontent.com">
+          </div>
+          <div class="input-group">
+            <label>OAuth Client Secret</label>
+            <input type="password" id="oauthClientSecret" placeholder="GOCSPX-...">
+          </div>
+          <button class="btn btn-primary" onclick="saveOAuthCredentials()">Save &amp; Continue</button>
+          <div id="oauthMsg"></div>
+        </div>`;
+    }
+  }
+}
+
+function toggleOAuthSetup() {
+  const el = document.getElementById("oauthSetup");
+  el.classList.toggle("open");
+}
+
+function handleOAuthFileSelect(input) {
+  const file = input.files[0];
+  const nameEl = document.getElementById("oauthFileName");
+  const msgEl = document.getElementById("oauthFileMsg");
+  if (!file) return;
+  nameEl.textContent = file.name;
+  msgEl.innerHTML = '';
+  const reader = new FileReader();
+  reader.onload = async function(e) {
+    let jsonData;
+    try {
+      jsonData = JSON.parse(e.target.result);
+    } catch (err) {
+      msgEl.innerHTML = '<p class="error-msg">Invalid JSON file. Please upload a valid credentials JSON.</p>';
+      return;
+    }
+    try {
+      const resp = await fetch("/api/oauth-client", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({json_file: jsonData}),
+      });
+      const text = await resp.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch (parseErr) {
+        msgEl.innerHTML = `<p class="error-msg">Server error (${resp.status}): ${text.substring(0, 200)}</p>`;
+        return;
+      }
+      if (data.error) {
+        msgEl.innerHTML = `<p class="error-msg">${data.error}</p>`;
+      } else {
+        msgEl.innerHTML = '<p class="success-msg">OAuth credentials saved! Redirecting to Gmail authorization...</p>';
+        setTimeout(() => window.location.href = "/auth/gmail", 1000);
+      }
+    } catch (err) {
+      msgEl.innerHTML = `<p class="error-msg">Network error: ${err.message}</p>`;
+    }
+  };
+  reader.readAsText(file);
+}
+
+async function saveOAuthCredentials() {
+  const clientId = document.getElementById("oauthClientId").value.trim();
+  const clientSecret = document.getElementById("oauthClientSecret").value.trim();
+  const msg = document.getElementById("oauthMsg");
+  if (!clientId || !clientSecret) {
+    msg.innerHTML = '<p class="error-msg">Both fields are required.</p>';
+    return;
+  }
+  try {
+    const resp = await fetch("/api/oauth-client", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({client_id: clientId, client_secret: clientSecret}),
+    });
+    const text = await resp.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (parseErr) {
+      msg.innerHTML = `<p class="error-msg">Server returned unexpected response (${resp.status}): ${text.substring(0, 200)}</p>`;
+      return;
+    }
+    if (data.error) {
+      msg.innerHTML = `<p class="error-msg">${data.error}</p>`;
+    } else {
+      msg.innerHTML = '<p class="success-msg">Saved! Redirecting to Gmail authorization...</p>';
+      setTimeout(() => window.location.href = "/auth/gmail", 1000);
+    }
+  } catch (e) {
+    msg.innerHTML = `<p class="error-msg">Network error: ${e.message}</p>`;
+  }
+}
+
+async function disconnectGmail() {
+  if (!confirm("Disconnect Gmail? You will need to re-authorize.")) return;
+  await fetch("/api/gmail-disconnect", {method: "POST"});
+  location.reload();
+}
+
+function renderSheets() {
+  const badge = document.getElementById("sheetsBadge");
+  const content = document.getElementById("sheetsContent");
+
+  if (SHEET_STATUS === "selected") {
+    badge.className = "status-badge status-connected";
+    badge.textContent = "Selected";
+    content.innerHTML = `
+      <div class="info-row"><strong>Spreadsheet:</strong> ${SHEET_NAME}</div>
+      <div class="info-row"><strong>ID:</strong> <span style="font-family:monospace;font-size:12px">${SHEET_ID}</span></div>
+      <div style="margin-top:12px">
+        <button class="btn btn-secondary" onclick="browseSheets()">Change Sheet</button>
+      </div>
+      <div id="sheetsList"></div>`;
+  } else {
+    badge.className = "status-badge status-disconnected";
+    badge.textContent = "Not Selected";
+    content.innerHTML = `
+      <p style="font-size:14px;color:#5f6368;margin-bottom:12px">Select a Google Sheet to use as your CRM database.</p>
+      <button class="btn btn-primary" onclick="browseSheets()" ${SA_STATUS !== "connected" ? "disabled" : ""}>Browse Sheets</button>
+      <div id="sheetsList"></div>`;
+    if (SA_STATUS !== "connected") {
+      content.innerHTML += '<p class="help-text" style="margin-top:8px">Configure the service account first to browse sheets.</p>';
+    }
+  }
+}
+
+async function browseSheets() {
+  const listEl = document.getElementById("sheetsList");
+  listEl.innerHTML = '<div class="loading">Loading sheets...</div>';
+  try {
+    const resp = await fetch("/api/sheets");
+    const data = await resp.json();
+    if (data.error) {
+      listEl.innerHTML = `<p class="error-msg">${data.error}</p>`;
+      return;
+    }
+    if (!data.sheets || data.sheets.length === 0) {
+      listEl.innerHTML = '<p class="help-text" style="margin-top:12px">No spreadsheets found. Make sure sheets are shared with the service account.</p>';
+      return;
+    }
+    let html = '<div class="sheets-list">';
+    for (const sheet of data.sheets) {
+      const selected = sheet.id === SHEET_ID ? " selected" : "";
+      const date = sheet.modified ? new Date(sheet.modified).toLocaleDateString() : "";
+      html += `<div class="sheet-item${selected}" onclick="selectSheet('${sheet.id}', '${sheet.name.replace(/'/g, "\\'")}')">
+        <div>
+          <div class="sheet-name">${sheet.name}</div>
+          <div class="sheet-meta">${date}${sheet.owner ? " &middot; " + sheet.owner : ""}</div>
+        </div>
+        ${selected ? '<span class="status-badge status-connected">Current</span>' : '<button class="btn btn-secondary" style="padding:6px 12px;font-size:12px">Select</button>'}
+      </div>`;
+    }
+    html += '</div>';
+    listEl.innerHTML = html;
+  } catch (e) {
+    listEl.innerHTML = `<p class="error-msg">Error loading sheets: ${e.message}</p>`;
+  }
+}
+
+async function selectSheet(id, name) {
+  try {
+    const resp = await fetch("/api/select-sheet", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({id, name}),
+    });
+    const data = await resp.json();
+    if (data.error) {
+      alert("Error: " + data.error);
+    } else {
+      location.reload();
+    }
+  } catch (e) {
+    alert("Error: " + e.message);
+  }
+}
+
+renderServiceAccount();
+renderGmail();
+renderSheets();
+
+if (new URLSearchParams(window.location.search).get("gmail") === "connected") {
+  history.replaceState(null, "", "/");
+}
+</script>
+</body>
+</html>

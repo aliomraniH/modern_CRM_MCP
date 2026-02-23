@@ -1,0 +1,14 @@
+mcp[cli]>=1.0.0
+google-auth>=2.20.0
+google-api-python-client>=2.90.0
+gspread>=5.10.0
+pydantic>=2.0.0
+google-api-python-client
+google-auth
+gspread
+mcp[cli]
+pydantic
+google-auth-oauthlib
+starlette
+uvicorn
+psycopg2-binary
