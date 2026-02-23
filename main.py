@@ -1,19 +1,24 @@
 """MCP server entry point — Google Workspace CRM.
 
-Starts a FastMCP server with Streamable HTTP transport on the configured port.
-All 24 tools are registered from the tools/ modules.
-
-On startup, runs connectivity checks against all Google services to verify
-the server can function before accepting tool calls.
+Starts a combined server with:
+- Settings/admin UI at /
+- MCP Streamable HTTP endpoint at /mcp
+- OAuth2 callback handlers for Gmail authorization
+- API endpoints for settings management
 """
 
 import os
 import sys
 import logging
 
+import uvicorn
+from starlette.applications import Starlette
+from starlette.routing import Route, Mount
+from starlette.middleware import Middleware
+from starlette.responses import JSONResponse
+
 from mcp.server.fastmcp import FastMCP
 
-# Configure logging before importing anything else
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
@@ -21,16 +26,14 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Import config
-from config import MCP_SERVER_PORT, validate_config
+from config import MCP_SERVER_PORT
 
-# Create the MCP server
 mcp = FastMCP(
     "Google Workspace CRM",
-    description=(
+    instructions=(
         "A CRM system powered by Google Sheets (contact management), "
         "Gmail (email communication), and Google Docs (document creation). "
-        "Provides 24 tools for managing contacts, reading/writing spreadsheets, "
+        "Provides 25 tools for managing contacts, reading/writing spreadsheets, "
         "sending/searching/reading emails, creating documents, and full audit logging. "
         "Every tool response includes a request_id for end-to-end traceability."
     ),
@@ -38,16 +41,14 @@ mcp = FastMCP(
     port=MCP_SERVER_PORT,
 )
 
-# Register all tools
-from tools.sheets import register_sheets_tools      # 14 tools (7 CRM + 7 sheet ops)
-from tools.gmail import register_gmail_tools         # 7 tools (5 Gmail + 2 workflow)
-from tools.workspace import register_workspace_tools # 7 tools (1 spreadsheet + 3 docs + 3 audit)
+from tools.sheets import register_sheets_tools
+from tools.gmail import register_gmail_tools
+from tools.workspace import register_workspace_tools
 
 register_sheets_tools(mcp)
 register_gmail_tools(mcp)
 register_workspace_tools(mcp)
 
-# Register the health check tool directly on main
 from services.health_check import run_all_checks, startup_check
 
 
@@ -63,34 +64,56 @@ def system_health_check() -> dict:
 
     Returns the status of each service with detailed error messages for any failures.
     Use this to diagnose connection issues before running other tools.
-
-    Services checked:
-    - service_account: JSON key is valid and parseable
-    - google_sheets: Can open and read the configured spreadsheet
-    - google_drive: Drive API is reachable
-    - google_docs: Docs API is reachable
-    - gmail_api: Gmail API works (if Path A / domain-wide delegation)
-    - smtp: SMTP login works (if Path B / SMTP fallback)
     """
     return run_all_checks()
 
 
 logger.info("All 25 MCP tools registered.")
 
+from web.routes import (
+    settings_page,
+    api_status,
+    api_save_oauth_client,
+    auth_gmail_start,
+    auth_callback,
+    api_gmail_disconnect,
+    api_list_sheets,
+    api_select_sheet,
+    api_sheet_tabs,
+)
+
+routes = [
+    Route("/", settings_page, methods=["GET"]),
+    Route("/api/status", api_status, methods=["GET"]),
+    Route("/api/oauth-client", api_save_oauth_client, methods=["POST"]),
+    Route("/auth/gmail", auth_gmail_start, methods=["GET"]),
+    Route("/auth/callback", auth_callback, methods=["GET"]),
+    Route("/api/gmail-disconnect", api_gmail_disconnect, methods=["POST"]),
+    Route("/api/sheets", api_list_sheets, methods=["GET"]),
+    Route("/api/select-sheet", api_select_sheet, methods=["POST"]),
+    Route("/api/sheet-tabs", api_sheet_tabs, methods=["GET"]),
+]
+
+mcp_app = mcp.streamable_http_app()
+
+app = Starlette(
+    routes=[
+        *routes,
+        Mount("/mcp", app=mcp_app),
+    ],
+)
+
 
 if __name__ == "__main__":
-    logger.info(f"Starting Google Workspace CRM MCP server on port {MCP_SERVER_PORT}...")
+    logger.info(f"Starting Google Workspace CRM server on port {MCP_SERVER_PORT}...")
 
-    # Validate configuration on startup
-    try:
-        validate_config()
-    except EnvironmentError as e:
-        logger.error(f"Configuration error: {e}")
-        logger.error("Fix the configuration issues above and restart.")
-        sys.exit(1)
+    from config import validate_config_soft
+    issues = validate_config_soft()
+    if issues:
+        for issue in issues:
+            logger.warning(f"Config: {issue}")
+        logger.info("Some configuration is missing. Use the Settings UI at / to configure.")
+    else:
+        startup_check()
 
-    # Run connectivity checks (warns but does not block startup)
-    startup_check()
-
-    # Run with Streamable HTTP transport for remote access
-    mcp.run(transport="streamable-http")
+    uvicorn.run(app, host="0.0.0.0", port=MCP_SERVER_PORT)

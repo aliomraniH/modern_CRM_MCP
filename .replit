@@ -1,14 +1,52 @@
 run = "pip install -r requirements.txt && python3 main.py"
 entrypoint = "main.py"
-modules = ["python-3.11:v18-20230807-322e88b"]
+modules = ["python-3.11", "postgresql-16"]
 
 [nix]
 channel = "stable-23_11"
+packages = ["libxcrypt"]
 
 [deployment]
-run = ["sh", "-c", "pip install -r requirements.txt && python3 main.py"]
-deploymentTarget = "cloudrun"
+run = ["python3", "main.py"]
+deploymentTarget = "autoscale"
+
+[[ports]]
+localPort = 5000
+externalPort = 80
 
 [[ports]]
 localPort = 8080
 externalPort = 80
+
+[agent]
+expertMode = true
+integrations = ["github:1.0.0"]
+
+[workflows]
+runButton = "Project"
+
+[[workflows.workflow]]
+name = "Project"
+mode = "parallel"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "MCP Server"
+
+[[workflows.workflow]]
+name = "MCP Server"
+author = "agent"
+
+[workflows.workflow.metadata]
+outputType = "webview"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "python3 main.py"
+waitForPort = 5000
+
+[userenv]
+
+[userenv.shared]
+USE_SMTP_FALLBACK = "true"

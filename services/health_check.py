@@ -143,8 +143,37 @@ def check_google_docs() -> ServiceStatus:
         )
 
 
+def check_gmail_oauth() -> ServiceStatus:
+    """Test Gmail API connectivity via OAuth2 (Path C)."""
+    start = time.monotonic()
+    try:
+        from web.oauth import get_gmail_credentials as get_oauth_creds
+        creds = get_oauth_creds()
+        if not creds:
+            return ServiceStatus(
+                "gmail_oauth", False,
+                error="Gmail not connected. Use the Settings UI to authorize via OAuth2.",
+                duration_ms=(time.monotonic() - start) * 1000,
+            )
+        from googleapiclient.discovery import build
+        service = build("gmail", "v1", credentials=creds)
+        profile = service.users().getProfile(userId="me").execute()
+        email = profile.get("emailAddress", "unknown")
+        return ServiceStatus(
+            "gmail_oauth", True,
+            detail=f"OAuth2 authenticated as {email}",
+            duration_ms=(time.monotonic() - start) * 1000,
+        )
+    except Exception as e:
+        return ServiceStatus(
+            "gmail_oauth", False,
+            error=f"Gmail OAuth error: {e}",
+            duration_ms=(time.monotonic() - start) * 1000,
+        )
+
+
 def check_gmail_api() -> ServiceStatus:
-    """Test Gmail API connectivity (Path A)."""
+    """Test Gmail API connectivity (Path A - domain-wide delegation)."""
     start = time.monotonic()
     if USE_SMTP_FALLBACK:
         return ServiceStatus(
@@ -155,8 +184,8 @@ def check_gmail_api() -> ServiceStatus:
 
     if not DELEGATED_USER_EMAIL:
         return ServiceStatus(
-            "gmail_api", False,
-            error="DELEGATED_USER_EMAIL not set. Gmail API requires domain-wide delegation.",
+            "gmail_api", True,
+            detail="Skipped — no DELEGATED_USER_EMAIL set (using OAuth or SMTP instead)",
             duration_ms=(time.monotonic() - start) * 1000,
         )
 
@@ -232,6 +261,7 @@ def run_all_checks() -> dict:
         check_google_sheets(),
         check_google_drive(),
         check_google_docs(),
+        check_gmail_oauth(),
         check_gmail_api(),
         check_smtp(),
     ]

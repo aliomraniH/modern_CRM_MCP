@@ -1,11 +1,9 @@
 """Gmail API and SMTP client wrapper.
 
-Path A (Google Workspace): Uses the Gmail API with domain-wide delegation
-to send, read, and search emails on behalf of the delegated user.
-
-Path B (Personal Gmail): Uses SMTP with an App Password for sending.
-Reading/searching may not work without delegation — errors are handled
-gracefully with informative messages.
+Supports three authentication paths:
+- Path A: Gmail API with domain-wide delegation (Google Workspace)
+- Path B: SMTP with App Password (personal Gmail, send only)
+- Path C: Gmail API with OAuth2 user consent (personal Gmail, full access)
 """
 
 import base64
@@ -24,26 +22,46 @@ from config import (
     GMAIL_APP_PASSWORD,
     DELEGATED_USER_EMAIL,
 )
-from services.google_auth import get_gmail_credentials
 
 logger = logging.getLogger(__name__)
 
 _gmail_service = None
+_gmail_oauth_service = None
 
 
 def _get_gmail_service():
-    """Build and cache the Gmail API service."""
     global _gmail_service
     if _gmail_service is None:
+        from services.google_auth import get_gmail_credentials
         creds = get_gmail_credentials()
         _gmail_service = build("gmail", "v1", credentials=creds)
-        logger.info("Gmail API service created")
+        logger.info("Gmail API service created (service account)")
     return _gmail_service
 
 
-# ---------------------------------------------------------------------------
-# Sending
-# ---------------------------------------------------------------------------
+def _get_gmail_oauth_service():
+    global _gmail_oauth_service
+    if _gmail_oauth_service is None:
+        try:
+            from web.oauth import get_gmail_credentials as get_oauth_creds
+            creds = get_oauth_creds()
+            if creds:
+                _gmail_oauth_service = build("gmail", "v1", credentials=creds)
+                logger.info("Gmail API service created (OAuth2)")
+                return _gmail_oauth_service
+        except Exception as e:
+            logger.warning(f"OAuth Gmail service not available: {e}")
+    return _gmail_oauth_service
+
+
+def _get_best_gmail_service():
+    oauth_svc = _get_gmail_oauth_service()
+    if oauth_svc:
+        return oauth_svc, "oauth"
+    if not USE_SMTP_FALLBACK:
+        return _get_gmail_service(), "service_account"
+    return None, "smtp"
+
 
 def _build_mime_message(
     to: str,
@@ -57,7 +75,6 @@ def _build_mime_message(
     references: Optional[str] = None,
     thread_subject: Optional[str] = None,
 ) -> MIMEMultipart:
-    """Build a MIME message for sending."""
     msg = MIMEMultipart("alternative")
     msg["To"] = to
     msg["Subject"] = thread_subject or subject
@@ -85,19 +102,23 @@ def send_email_api(
     cc: Optional[str] = None,
     bcc: Optional[str] = None,
 ) -> dict:
-    """Send an email via the Gmail API (Path A)."""
-    service = _get_gmail_service()
-    from_addr = DELEGATED_USER_EMAIL or "me"
+    service, auth_type = _get_best_gmail_service()
+    if auth_type == "smtp":
+        return send_email_smtp(to, subject, body, is_html, cc, bcc)
 
-    msg = _build_mime_message(to, subject, body, is_html, cc, bcc, from_addr)
+    from_addr = "me"
+    if auth_type == "service_account" and DELEGATED_USER_EMAIL:
+        from_addr = DELEGATED_USER_EMAIL
+
+    msg = _build_mime_message(to, subject, body, is_html, cc, bcc, from_addr if from_addr != "me" else None)
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
 
     result = service.users().messages().send(
         userId="me", body={"raw": raw}
     ).execute()
 
-    logger.info(f"Email sent via API: {result.get('id')}")
-    return {"message_id": result.get("id", ""), "status": "sent"}
+    logger.info(f"Email sent via {auth_type}: {result.get('id')}")
+    return {"message_id": result.get("id", ""), "status": "sent", "method": auth_type}
 
 
 def send_email_smtp(
@@ -108,11 +129,10 @@ def send_email_smtp(
     cc: Optional[str] = None,
     bcc: Optional[str] = None,
 ) -> dict:
-    """Send an email via SMTP with App Password (Path B)."""
     if not GMAIL_ADDRESS or not GMAIL_APP_PASSWORD:
         raise RuntimeError(
             "SMTP fallback requires GMAIL_ADDRESS and GMAIL_APP_PASSWORD. "
-            "Set them in Replit Secrets."
+            "Set them in Replit Secrets or connect Gmail via OAuth in Settings."
         )
 
     msg = _build_mime_message(to, subject, body, is_html, cc, bcc, GMAIL_ADDRESS)
@@ -128,7 +148,7 @@ def send_email_smtp(
         server.send_message(msg, from_addr=GMAIL_ADDRESS, to_addrs=recipients)
 
     logger.info(f"Email sent via SMTP to: {to}")
-    return {"message_id": "smtp-sent", "status": "sent"}
+    return {"message_id": "smtp-sent", "status": "sent", "method": "smtp"}
 
 
 def send_email(
@@ -139,23 +159,10 @@ def send_email(
     cc: Optional[str] = None,
     bcc: Optional[str] = None,
 ) -> dict:
-    """Send an email using the configured path (API or SMTP)."""
-    if USE_SMTP_FALLBACK:
-        return send_email_smtp(to, subject, body, is_html, cc, bcc)
     return send_email_api(to, subject, body, is_html, cc, bcc)
 
 
-# ---------------------------------------------------------------------------
-# Replying
-# ---------------------------------------------------------------------------
-
 def send_reply(message_id: str, body: str, is_html: bool = False) -> dict:
-    """Reply to an existing email thread.
-
-    For SMTP fallback, this still sends via SMTP but includes In-Reply-To
-    headers. For API path, it uses the Gmail API with threadId.
-    """
-    # First, get the original message to extract headers
     original = get_email(message_id)
     to = original.get("from_address", "")
     subject = original.get("subject", "")
@@ -164,16 +171,13 @@ def send_reply(message_id: str, body: str, is_html: bool = False) -> dict:
     if not subject.lower().startswith("re:"):
         subject = f"Re: {subject}"
 
-    if USE_SMTP_FALLBACK:
+    service, auth_type = _get_best_gmail_service()
+
+    if auth_type == "smtp":
         msg = _build_mime_message(
-            to=to,
-            subject=subject,
-            body=body,
-            is_html=is_html,
+            to=to, subject=subject, body=body, is_html=is_html,
             from_address=GMAIL_ADDRESS,
-            in_reply_to=message_id,
-            references=message_id,
-            thread_subject=subject,
+            in_reply_to=message_id, references=message_id, thread_subject=subject,
         )
         recipients = [to]
         with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
@@ -182,17 +186,10 @@ def send_reply(message_id: str, body: str, is_html: bool = False) -> dict:
         logger.info(f"Reply sent via SMTP to: {to}")
         return {"message_id": "smtp-reply-sent", "status": "sent"}
 
-    # Gmail API reply
-    service = _get_gmail_service()
-    from_addr = DELEGATED_USER_EMAIL or "me"
+    from_addr = "me"
     msg = _build_mime_message(
-        to=to,
-        subject=subject,
-        body=body,
-        is_html=is_html,
-        from_address=from_addr,
-        in_reply_to=message_id,
-        references=message_id,
+        to=to, subject=subject, body=body, is_html=is_html,
+        from_address=None, in_reply_to=message_id, references=message_id,
         thread_subject=subject,
     )
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
@@ -202,13 +199,9 @@ def send_reply(message_id: str, body: str, is_html: bool = False) -> dict:
         body={"raw": raw, "threadId": thread_id},
     ).execute()
 
-    logger.info(f"Reply sent via API: {result.get('id')}")
+    logger.info(f"Reply sent via {auth_type}: {result.get('id')}")
     return {"message_id": result.get("id", ""), "status": "sent"}
 
-
-# ---------------------------------------------------------------------------
-# Drafts
-# ---------------------------------------------------------------------------
 
 def create_draft(
     to: str,
@@ -216,17 +209,14 @@ def create_draft(
     body: str,
     is_html: bool = False,
 ) -> dict:
-    """Create a draft email without sending it (Gmail API only)."""
-    if USE_SMTP_FALLBACK:
+    service, auth_type = _get_best_gmail_service()
+    if auth_type == "smtp":
         raise RuntimeError(
-            "Draft creation requires the Gmail API (Path A). "
-            "SMTP fallback only supports sending. "
-            "Set USE_SMTP_FALLBACK=false and configure domain-wide delegation."
+            "Draft creation requires the Gmail API. "
+            "Connect Gmail via OAuth in Settings, or configure domain-wide delegation."
         )
 
-    service = _get_gmail_service()
-    from_addr = DELEGATED_USER_EMAIL or "me"
-    msg = _build_mime_message(to, subject, body, is_html, from_address=from_addr)
+    msg = _build_mime_message(to, subject, body, is_html)
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
 
     result = service.users().drafts().create(
@@ -234,16 +224,11 @@ def create_draft(
         body={"message": {"raw": raw}},
     ).execute()
 
-    logger.info(f"Draft created: {result.get('id')}")
+    logger.info(f"Draft created via {auth_type}: {result.get('id')}")
     return {"draft_id": result.get("id", ""), "status": "draft_created"}
 
 
-# ---------------------------------------------------------------------------
-# Reading / Searching
-# ---------------------------------------------------------------------------
-
 def _parse_headers(headers: list[dict]) -> dict:
-    """Extract common headers from a Gmail message's header list."""
     result = {}
     for h in headers:
         name = h.get("name", "").lower()
@@ -253,7 +238,6 @@ def _parse_headers(headers: list[dict]) -> dict:
 
 
 def _get_body_parts(payload: dict) -> tuple[str, str]:
-    """Recursively extract text/plain and text/html bodies from a message payload."""
     text_body = ""
     html_body = ""
 
@@ -276,7 +260,6 @@ def _get_body_parts(payload: dict) -> tuple[str, str]:
 
 
 def _get_attachment_names(payload: dict) -> list[str]:
-    """Extract attachment filenames from a message payload."""
     names = []
     for part in payload.get("parts", []):
         filename = part.get("filename", "")
@@ -287,9 +270,13 @@ def _get_attachment_names(payload: dict) -> list[str]:
 
 
 def search_emails(query: str, max_results: int = 10) -> list[dict]:
-    """Search emails using Gmail search syntax."""
     try:
-        service = _get_gmail_service()
+        service, auth_type = _get_best_gmail_service()
+        if auth_type == "smtp":
+            raise RuntimeError(
+                "Email search requires Gmail API. Connect Gmail via OAuth in Settings."
+            )
+
         result = service.users().messages().list(
             userId="me", q=query, maxResults=max_results
         ).execute()
@@ -323,18 +310,20 @@ def search_emails(query: str, max_results: int = 10) -> list[dict]:
     except HttpError as e:
         if e.resp.status == 403:
             raise RuntimeError(
-                "Gmail API access denied. If using a personal Gmail account, "
-                "the Gmail API requires domain-wide delegation on a Google Workspace account. "
-                "For personal Gmail, only SMTP sending is supported (set USE_SMTP_FALLBACK=true). "
-                f"Details: {e}"
+                "Gmail API access denied. Connect Gmail via OAuth in Settings, "
+                "or configure domain-wide delegation for Workspace accounts."
             )
         raise
 
 
 def get_email(message_id: str) -> dict:
-    """Get full email content by message ID."""
     try:
-        service = _get_gmail_service()
+        service, auth_type = _get_best_gmail_service()
+        if auth_type == "smtp":
+            raise RuntimeError(
+                "Reading emails requires Gmail API. Connect Gmail via OAuth in Settings."
+            )
+
         msg = service.users().messages().get(
             userId="me", id=message_id, format="full"
         ).execute()
@@ -361,12 +350,10 @@ def get_email(message_id: str) -> dict:
     except HttpError as e:
         if e.resp.status == 403:
             raise RuntimeError(
-                "Gmail API access denied. Check domain-wide delegation configuration. "
-                f"Details: {e}"
+                "Gmail API access denied. Connect Gmail via OAuth in Settings."
             )
         if e.resp.status == 404:
             raise ValueError(
-                f"Email with message ID '{message_id}' not found. "
-                "Use gmail_search_emails to find valid message IDs."
+                f"Email with message ID '{message_id}' not found."
             )
         raise
