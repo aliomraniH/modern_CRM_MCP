@@ -510,6 +510,7 @@ function renderGmail() {
       <p style="font-size:14px;color:#5f6368;margin-bottom:12px">Your Gmail account is connected via OAuth2. You can send, read, and search emails.</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
         <button class="btn btn-primary" onclick="testGmailConnection()">Test Connection</button>
+        <button class="btn btn-primary" style="background:#34a853" onclick="testGmailFull()">Test Send &amp; Reply</button>
         <button class="btn btn-danger" onclick="disconnectGmail()">Disconnect Gmail</button>
         <button class="btn btn-secondary" onclick="toggleOAuthSetup()">Edit OAuth Credentials</button>
         <button class="btn btn-danger" style="background:#b71c1c" onclick="removeOAuthConfig()">Remove All OAuth Config</button>
@@ -805,6 +806,83 @@ async function testGmailConnection() {
     }
   } catch (e) {
     resultEl.innerHTML = '<p class="error-msg">Error: ' + e.message + '</p>';
+  }
+}
+
+async function testGmailFull() {
+  const resultEl = document.getElementById("gmailTestResult");
+  if (!resultEl) return;
+  resultEl.innerHTML = '<p style="font-size:13px;color:#5f6368;margin-top:12px">Running full Gmail test: sending email, verifying delivery, sending reply... This may take 15-30 seconds.</p>';
+  try {
+    const resp = await fetch("/api/gmail-test/full");
+    const data = await resp.json();
+    if (data.status === "error" && data.message) {
+      resultEl.innerHTML = `<div style="background:#fce8e6;border:1px solid #f5c6cb;border-radius:8px;padding:12px 16px;margin-top:12px;font-size:13px"><strong style="color:#c5221f">Test failed</strong><br>${data.message}</div>`;
+      return;
+    }
+    let html = '<div style="margin-top:12px;border:1px solid #dadce0;border-radius:8px;overflow:hidden">';
+    const stepLabels = {
+      authenticate: "Authenticate Gmail",
+      send_email: "Send Test Email",
+      verify_sent: "Verify in Mailbox",
+      search_email: "Search for Email",
+      check_delivery: "Check Delivery & Signatures",
+      send_reply: "Send Reply",
+      verify_thread: "Verify Thread",
+    };
+    for (const s of data.steps) {
+      const ok = s.status === "ok";
+      const bg = ok ? "#e6f4ea" : "#fce8e6";
+      const color = ok ? "#137333" : "#c5221f";
+      const icon = ok ? "\u2713" : "\u2717";
+      const label = stepLabels[s.step] || s.step;
+      let extra = '';
+      if (s.data) {
+        const kvPairs = [];
+        if (s.data.email) kvPairs.push(['Email', s.data.email]);
+        if (s.data.method) kvPairs.push(['Method', s.data.method]);
+        if (s.data.message_id) kvPairs.push(['Message ID', `<code style="font-size:11px">${s.data.message_id}</code>`]);
+        if (s.data.subject) kvPairs.push(['Subject', s.data.subject]);
+        if (s.data.from) kvPairs.push(['From', s.data.from]);
+        if (s.data.to) kvPairs.push(['To', s.data.to]);
+        if (s.data.date) kvPairs.push(['Date', s.data.date]);
+        if (s.data.labels) kvPairs.push(['Labels', s.data.labels.join(', ')]);
+        if (s.data.signatures) kvPairs.push(['Signatures', s.data.signatures.join(', ')]);
+        if (s.data.snippet) kvPairs.push(['Preview', `<em>${s.data.snippet}</em>`]);
+        if (s.data.reply_message_id) kvPairs.push(['Reply ID', `<code style="font-size:11px">${s.data.reply_message_id}</code>`]);
+        if (s.data.thread_id) kvPairs.push(['Thread ID', `<code style="font-size:11px">${s.data.thread_id}</code>`]);
+        if (s.data.messages_total) kvPairs.push(['Mailbox Messages', s.data.messages_total.toLocaleString()]);
+        if (s.data.results_count !== undefined) kvPairs.push(['Search Results', s.data.results_count]);
+        if (s.data.size_bytes) kvPairs.push(['Size', s.data.size_bytes + ' bytes']);
+        if (kvPairs.length > 0) {
+          extra = '<div style="margin-top:6px;font-size:12px;color:#3c4043">';
+          for (const [k, v] of kvPairs) {
+            extra += `<div style="margin-bottom:2px"><strong>${k}:</strong> ${v}</div>`;
+          }
+          extra += '</div>';
+        }
+        if (s.data.messages && Array.isArray(s.data.messages)) {
+          extra += '<div style="margin-top:6px;font-size:11px;color:#5f6368"><strong>Thread messages:</strong><ul style="margin:4px 0;padding-left:20px">';
+          for (const m of s.data.messages) {
+            extra += `<li>${m.from || 'unknown'} \u2014 ${m.subject || '(no subject)'} (${m.date || ''})</li>`;
+          }
+          extra += '</ul></div>';
+        }
+      }
+      html += `<div style="padding:10px 16px;background:${bg};border-bottom:1px solid #e0e0e0;font-size:13px">
+        <div style="display:flex;align-items:flex-start;gap:8px">
+          <span style="color:${color};font-weight:700;font-size:15px">${icon}</span>
+          <div style="flex:1"><strong style="color:${color}">${label}</strong><br><span style="color:#5f6368">${s.detail}</span>${extra}</div>
+        </div>
+      </div>`;
+    }
+    html += '</div>';
+    const summary = data.failed === 0
+      ? `<p style="font-size:13px;color:#137333;margin-top:8px;font-weight:600">All ${data.total} steps passed</p>`
+      : `<p style="font-size:13px;color:#c5221f;margin-top:8px;font-weight:600">${data.passed}/${data.total} steps passed, ${data.failed} failed</p>`;
+    resultEl.innerHTML = html + summary;
+  } catch (e) {
+    resultEl.innerHTML = '<p class="error-msg" style="margin-top:12px">Error: ' + e.message + '</p>';
   }
 }
 

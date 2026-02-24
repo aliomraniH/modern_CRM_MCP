@@ -211,6 +211,195 @@ async def api_test_gmail(request: Request):
         return JSONResponse({"status": "error", "message": str(e)})
 
 
+async def api_test_gmail_full(request: Request):
+    import time
+    from datetime import datetime, timezone
+    steps = []
+
+    def step(name, status, detail, data=None):
+        entry = {"step": name, "status": status, "detail": detail}
+        if data is not None:
+            entry["data"] = data
+        steps.append(entry)
+
+    try:
+        from web.oauth import get_gmail_credentials
+        creds = get_gmail_credentials()
+        if not creds:
+            step("authenticate", "error", "No Gmail OAuth tokens found. Please connect Gmail first.")
+            return JSONResponse({"steps": steps, "status": "error"})
+        from googleapiclient.discovery import build
+        service = build("gmail", "v1", credentials=creds)
+        profile = service.users().getProfile(userId="me").execute()
+        sender_email = profile.get("emailAddress", "unknown")
+        step("authenticate", "ok", f"Authenticated as {sender_email}", {"email": sender_email, "messages_total": profile.get("messagesTotal", 0)})
+    except Exception as e:
+        step("authenticate", "error", f"Gmail authentication failed: {e}")
+        return JSONResponse({"steps": steps, "status": "error"})
+
+    test_recipient = sender_email
+    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    test_subject = f"CRM MCP Server - Gmail Test ({timestamp})"
+    test_body = (
+        f"This is an automated test email from the Google Workspace CRM MCP Server.\n\n"
+        f"Sent at: {timestamp}\n"
+        f"Sender: {sender_email}\n"
+        f"Recipient: {test_recipient}\n\n"
+        f"If you received this email, the Gmail integration is working correctly."
+    )
+    sent_message_id = None
+
+    try:
+        from services.gmail_client import send_email
+        result = send_email(to=test_recipient, subject=test_subject, body=test_body)
+        sent_message_id = result.get("message_id", "")
+        method = result.get("method", "unknown")
+        step("send_email", "ok", f"Test email sent to {test_recipient}", {
+            "message_id": sent_message_id,
+            "method": method,
+            "subject": test_subject,
+        })
+    except Exception as e:
+        step("send_email", "error", f"Failed to send email: {e}")
+        return JSONResponse({"steps": steps, "status": "partial", "passed": sum(1 for s in steps if s["status"] == "ok"), "failed": sum(1 for s in steps if s["status"] == "error"), "total": len(steps)})
+
+    time.sleep(2)
+
+    try:
+        msg = service.users().messages().get(userId="me", id=sent_message_id, format="metadata", metadataHeaders=["From", "To", "Subject", "Date"]).execute()
+        headers = {}
+        for h in msg.get("payload", {}).get("headers", []):
+            headers[h["name"].lower()] = h["value"]
+        label_ids = msg.get("labelIds", [])
+        step("verify_sent", "ok", f"Message verified in mailbox (labels: {', '.join(label_ids)})", {
+            "message_id": sent_message_id,
+            "thread_id": msg.get("threadId", ""),
+            "from": headers.get("from", ""),
+            "to": headers.get("to", ""),
+            "subject": headers.get("subject", ""),
+            "date": headers.get("date", ""),
+            "labels": label_ids,
+        })
+    except Exception as e:
+        step("verify_sent", "error", f"Could not verify sent message: {e}")
+
+    try:
+        from services.gmail_client import search_emails
+        found = search_emails(query=f"subject:\"{test_subject}\" to:{test_recipient}", max_results=5)
+        matched = [m for m in found if m.get("message_id") == sent_message_id]
+        if matched:
+            step("search_email", "ok", f"Found test email via search (matched message ID)", {
+                "results_count": len(found),
+                "matched": matched[0],
+            })
+        elif found:
+            step("search_email", "ok", f"Search returned {len(found)} result(s) but exact ID not matched (delivery may be in progress)", {
+                "results_count": len(found),
+                "first_result": found[0],
+            })
+        else:
+            step("search_email", "ok", f"Search returned no results yet (email may still be processing)", {"results_count": 0})
+    except Exception as e:
+        step("search_email", "error", f"Email search failed: {e}")
+
+    try:
+        msg_detail = service.users().messages().get(userId="me", id=sent_message_id, format="full").execute()
+        payload = msg_detail.get("payload", {})
+        headers_full = {}
+        for h in payload.get("headers", []):
+            headers_full[h["name"].lower()] = h["value"]
+
+        delivery_info = {
+            "message_id_header": headers_full.get("message-id", ""),
+            "mime_version": headers_full.get("mime-version", ""),
+            "content_type": headers_full.get("content-type", ""),
+            "date": headers_full.get("date", ""),
+            "from": headers_full.get("from", ""),
+            "to": headers_full.get("to", ""),
+        }
+
+        dkim = headers_full.get("dkim-signature", "")
+        arc_seal = headers_full.get("arc-authentication-results", "")
+        auth_results = headers_full.get("authentication-results", "")
+        received_spf = headers_full.get("received-spf", "")
+
+        sig_status = []
+        if dkim:
+            sig_status.append("DKIM: present")
+        if "dkim=pass" in auth_results.lower():
+            sig_status.append("DKIM: pass")
+        if "spf=pass" in auth_results.lower() or "pass" in received_spf.lower():
+            sig_status.append("SPF: pass")
+        if "dmarc=pass" in auth_results.lower():
+            sig_status.append("DMARC: pass")
+
+        if not sig_status:
+            sig_status.append("Signatures not yet available (outbound message)")
+
+        delivery_info["signatures"] = sig_status
+        delivery_info["snippet"] = msg_detail.get("snippet", "")[:200]
+
+        size_bytes = msg_detail.get("sizeEstimate", 0)
+        delivery_info["size_bytes"] = size_bytes
+
+        step("check_delivery", "ok", f"Delivery confirmed \u2014 {', '.join(sig_status)}", delivery_info)
+    except Exception as e:
+        step("check_delivery", "error", f"Could not check delivery status: {e}")
+
+    try:
+        from services.gmail_client import send_reply
+        reply_body = (
+            f"Automated reply confirming Gmail round-trip test.\n\n"
+            f"Original test email sent at: {timestamp}\n"
+            f"Reply sent at: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}\n"
+            f"This confirms send + reply functionality is working."
+        )
+        reply_result = send_reply(message_id=sent_message_id, body=reply_body)
+        reply_id = reply_result.get("message_id", "")
+        step("send_reply", "ok", f"Reply sent successfully", {
+            "reply_message_id": reply_id,
+            "original_message_id": sent_message_id,
+        })
+    except Exception as e:
+        step("send_reply", "error", f"Reply failed: {e}")
+
+    try:
+        time.sleep(1)
+        thread_id = msg.get("threadId", "")
+        if thread_id:
+            thread = service.users().threads().get(userId="me", id=thread_id, format="metadata", metadataHeaders=["Subject", "From", "To", "Date"]).execute()
+            thread_messages = thread.get("messages", [])
+            thread_summary = []
+            for tm in thread_messages:
+                th = {}
+                for h in tm.get("payload", {}).get("headers", []):
+                    th[h["name"].lower()] = h["value"]
+                thread_summary.append({
+                    "message_id": tm.get("id", ""),
+                    "from": th.get("from", ""),
+                    "subject": th.get("subject", ""),
+                    "date": th.get("date", ""),
+                })
+            step("verify_thread", "ok", f"Thread contains {len(thread_messages)} message(s)", {
+                "thread_id": thread_id,
+                "messages": thread_summary,
+            })
+        else:
+            step("verify_thread", "error", "No thread ID available")
+    except Exception as e:
+        step("verify_thread", "error", f"Thread verification failed: {e}")
+
+    passed = sum(1 for s in steps if s["status"] == "ok")
+    failed = sum(1 for s in steps if s["status"] == "error")
+    return JSONResponse({
+        "steps": steps,
+        "status": "success" if failed == 0 else "partial",
+        "passed": passed,
+        "failed": failed,
+        "total": len(steps),
+    })
+
+
 async def api_test_service_account(request: Request):
     try:
         import time

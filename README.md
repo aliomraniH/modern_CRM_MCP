@@ -113,12 +113,12 @@ Use `audit_trace_request` with the request_id to see the full lifecycle. Use `au
 The server validates all service connections at startup and reports status:
 
 ```
-[OK]   service_account: email=your-service-account@... project=your-project-id
+[OK]   service_account: email=your-sa@your-project.iam.gserviceaccount.com project=your-project
 [OK]   google_sheets: spreadsheet='CRM Data' tabs=['Sheet1', 'Deleted']
-[OK]   google_drive: authenticated as your-service-account@...
+[OK]   google_drive: authenticated as your-sa@your-project.iam.gserviceaccount.com
 [OK]   google_docs: Docs API service initialized successfully
 [OK]   gmail_api: Skipped — SMTP fallback mode is active
-[OK]   smtp: SMTP login successful for user@gmail.com
+[OK]   smtp: SMTP login successful for your-email@gmail.com
 Connectivity: OK (6/6 passed, 1234.56ms)
 ```
 
@@ -150,11 +150,7 @@ Create a Google Sheet and format the first row as headers:
 
 Valid `status` values: `lead`, `prospect`, `customer`, `churned`
 
-**Important:** Share the Google Sheet with the service account email:
-```
-your-sa@your-project.iam.gserviceaccount.com
-```
-Give it **Editor** access.
+**Important:** Share the Google Sheet with your service account email (shown in the Settings UI after uploading the service account JSON). Give it **Editor** access.
 
 ---
 

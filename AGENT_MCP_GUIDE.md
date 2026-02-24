@@ -265,7 +265,8 @@ Choose one method:
 ### 4. Verify Setup
 - Visit the Settings UI at `/` to check all status badges
 - Click "Test Connection" to verify service account access
-- Click "Test MCP Tools" to run the full 8-step integration test
+- Click "Test MCP Tools" to run the full 8-step Sheets integration test
+- Click "Test Send & Reply" to run the 7-step Gmail test (sends a test email to the connected account, verifies delivery, sends reply, checks thread)
 - Use the `system_health_check` MCP tool from your agent
 
 ---
