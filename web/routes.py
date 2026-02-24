@@ -6,6 +6,7 @@ All credential/token storage goes through settings_store (PostgreSQL).
 import json
 import os
 import logging
+from typing import Optional
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 
@@ -25,8 +26,17 @@ def _render_template(name: str, **kwargs) -> str:
     return html
 
 
+def _get_service_account_info() -> Optional[dict]:
+    """Check both env var and file for service account info."""
+    from config import get_service_account_info
+    try:
+        return get_service_account_info()
+    except EnvironmentError:
+        return None
+
+
 async def settings_page(request: Request):
-    sa_info = settings_store.get_service_account_info_from_file()
+    sa_info = _get_service_account_info()
     sa_status = "connected" if sa_info else "not_configured"
     sa_email = sa_info.get("client_email", "") if sa_info else ""
 
@@ -60,7 +70,7 @@ async def settings_page(request: Request):
 
 
 async def api_status(request: Request):
-    sa_info = settings_store.get_service_account_info_from_file()
+    sa_info = _get_service_account_info()
     gmail_tokens = settings_store.get_gmail_oauth_tokens()
     selected_sheet = settings_store.get_selected_spreadsheet()
 
@@ -126,6 +136,8 @@ async def auth_callback(request: Request):
 
 async def api_gmail_disconnect(request: Request):
     settings_store.clear_gmail_oauth_tokens()
+    from services.gmail_client import reset_gmail_oauth_service
+    reset_gmail_oauth_service()
     return JSONResponse({"status": "disconnected"})
 
 

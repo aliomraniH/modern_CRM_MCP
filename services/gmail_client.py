@@ -29,6 +29,13 @@ _gmail_service = None
 _gmail_oauth_service = None
 
 
+def reset_gmail_oauth_service():
+    """Invalidate the cached OAuth Gmail service so it is rebuilt on next use."""
+    global _gmail_oauth_service
+    _gmail_oauth_service = None
+    logger.info("Cached OAuth Gmail service invalidated")
+
+
 def _get_gmail_service():
     global _gmail_service
     if _gmail_service is None:
