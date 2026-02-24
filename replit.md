@@ -38,6 +38,28 @@ I prefer clear, concise explanations and direct answers. For development, I favo
 - **Audit Tools (3)**: Retrieve audit logs, trace requests, confirm email delivery.
 - **System Tool (1)**: `system_health_check` to verify connectivity to all Google services.
 
+### MCP Endpoint Security
+- **OAuth2 Protection**: When `MCP_CLIENT_ID` and `MCP_CLIENT_SECRET` Replit Secrets are set, the `/mcp` endpoint requires Bearer token authentication.
+- **Supported Grant Types**: Authorization Code + PKCE (for Claude/ChatGPT), Client Credentials (for server-to-server).
+- **Dev vs Production**: `_is_dev_request()` in `main.py` checks `REPLIT_DEPLOYMENT` and `REPLIT_DEV_DOMAIN` env vars (not Host header). Credential generation and Client ID visibility are restricted to development environments only.
+- **Token Lifecycle**: Access tokens expire in 1 hour; authorization codes expire in 5 minutes and are single-use.
+- **Token Rate Limiting**: `/token` endpoint rate-limited to 10 requests/minute per IP.
+- **OAuth2 Endpoints**: `/.well-known/oauth-authorization-server`, `/authorize`, `/token`, `/register`.
+- **Redirect URI Validation**: `/authorize` rejects non-HTTPS redirect URIs (except http://localhost for dev) and blocks dangerous schemes (javascript:, data:, etc.).
+- **`/register` Protection**: Requires Bearer token authentication when auth is enabled; returns placeholder when disabled.
+
+### Admin API Security
+- **Admin Token**: A random token is generated at server startup and embedded in the Settings page. All POST `/api/*` endpoints require this token via `X-Admin-Token` header.
+- **Origin Checking**: POST requests must include a valid `Origin` or `Referer` header matching the server's known domains (REPLIT_DOMAINS, REPLIT_DEV_DOMAIN, or localhost).
+- **XSS Prevention**: All user-controlled values in HTML responses are escaped with `html.escape()`.
+- **OAuth State**: Per-state unique keys prevent race conditions in concurrent OAuth flows.
+- **Constant-Time Comparisons**: All security-sensitive string comparisons use `hmac.compare_digest()`.
+- **Token Storage**: Gmail OAuth tokens no longer store the `client_secret`; it's retrieved from config at refresh time.
+
+### GitHub Repository
+- **Repo**: `aliomraniH/CRM_MCP`
+- **Branch**: `claude/workspace-crm-mcp-server-1Pxss`
+
 ## External Dependencies
 - **Google Sheets API**: For all spreadsheet-related operations and CRM contact management.
 - **Gmail API**: For sending, searching, getting, replying to, and drafting emails.

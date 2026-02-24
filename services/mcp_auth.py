@@ -88,7 +88,7 @@ def validate_auth_code(
         return False
     if not hmac.compare_digest(info["client_id"], client_id):
         return False
-    if info["redirect_uri"] != redirect_uri:
+    if not hmac.compare_digest(info["redirect_uri"], redirect_uri):
         return False
     if info.get("code_challenge"):
         if not code_verifier:

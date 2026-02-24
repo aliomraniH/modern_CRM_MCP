@@ -5,7 +5,9 @@ All credential/token storage goes through settings_store (PostgreSQL).
 
 import json
 import os
+import secrets
 import logging
+from html import escape
 from typing import Optional
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -15,6 +17,53 @@ from web import settings_store, oauth, sheets_browser
 logger = logging.getLogger(__name__)
 
 TEMPLATE_DIR = os.path.join(os.path.dirname(__file__), "templates")
+
+_admin_token = secrets.token_urlsafe(32)
+
+
+def _check_origin(request: Request) -> bool:
+    origin = request.headers.get("origin", "")
+    referer = request.headers.get("referer", "")
+    dev_domain = os.environ.get("REPLIT_DEV_DOMAIN", "")
+    domains_raw = os.environ.get("REPLIT_DOMAINS", "")
+    allowed = {"localhost", "127.0.0.1"}
+    if dev_domain:
+        allowed.add(dev_domain)
+    if domains_raw:
+        for d in domains_raw.split(","):
+            allowed.add(d.strip())
+    source = origin or referer
+    if not source:
+        return False
+    try:
+        from urllib.parse import urlparse
+        parsed = urlparse(source)
+        host = (parsed.hostname or "").lower()
+        return any(host == a or host.endswith("." + a) for a in allowed if a)
+    except Exception:
+        return False
+
+
+def _check_admin_token(request: Request) -> bool:
+    import hmac
+    token = request.headers.get("x-admin-token", "")
+    if not token:
+        return False
+    return hmac.compare_digest(token, _admin_token)
+
+
+def _admin_required(request: Request):
+    if not _check_admin_token(request):
+        return JSONResponse(
+            {"error": "Unauthorized. Admin token required."},
+            status_code=403,
+        )
+    if not _check_origin(request):
+        return JSONResponse(
+            {"error": "Request origin not allowed."},
+            status_code=403,
+        )
+    return None
 
 
 def _render_template(name: str, **kwargs) -> str:
@@ -66,6 +115,7 @@ async def settings_page(request: Request):
         sheet_id=sheet_id,
         mcp_url=mcp_url,
         redirect_uri=redirect_uri,
+        admin_token=_admin_token,
     )
     return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
@@ -93,6 +143,9 @@ async def api_status(request: Request):
 
 
 async def api_save_oauth_client(request: Request):
+    auth_error = _admin_required(request)
+    if auth_error:
+        return auth_error
     try:
         body = await request.json()
         json_file = body.get("json_file")
@@ -134,10 +187,10 @@ async def auth_callback(request: Request):
         logger.error(f"OAuth authorization failed: {error} - {error_desc}")
         return HTMLResponse(f"""<html><body style="font-family:sans-serif;padding:40px;max-width:600px;margin:0 auto">
           <h2 style="color:#c5221f">Authorization Failed</h2>
-          <p><strong>Error:</strong> {error}</p>
-          <p>{error_desc}</p>
+          <p><strong>Error:</strong> {escape(error)}</p>
+          <p>{escape(error_desc)}</p>
           <p style="margin-top:20px;font-size:13px;color:#666">Make sure the redirect URI in Google Cloud Console matches:<br>
-          <code style="background:#f0f0f0;padding:4px 8px;border-radius:4px">{oauth.get_redirect_uri()}</code></p>
+          <code style="background:#f0f0f0;padding:4px 8px;border-radius:4px">{escape(oauth.get_redirect_uri())}</code></p>
           <a href="/" style="color:#1a73e8">Back to Settings</a></body></html>""")
     if not code:
         return HTMLResponse("""<html><body style="font-family:sans-serif;padding:40px;max-width:600px;margin:0 auto">
@@ -157,13 +210,16 @@ async def auth_callback(request: Request):
         logger.exception(f"OAuth callback error during token exchange: {e}")
         return HTMLResponse(f"""<html><body style="font-family:sans-serif;padding:40px;max-width:600px;margin:0 auto">
           <h2 style="color:#c5221f">Error During Authorization</h2>
-          <p>{e}</p>
+          <p>{escape(str(e))}</p>
           <p style="margin-top:20px;font-size:13px;color:#666">Expected redirect URI:<br>
-          <code style="background:#f0f0f0;padding:4px 8px;border-radius:4px">{oauth.get_redirect_uri()}</code></p>
+          <code style="background:#f0f0f0;padding:4px 8px;border-radius:4px">{escape(oauth.get_redirect_uri())}</code></p>
           <a href="/" style="color:#1a73e8">Back to Settings</a></body></html>""")
 
 
 async def api_gmail_disconnect(request: Request):
+    auth_error = _admin_required(request)
+    if auth_error:
+        return auth_error
     settings_store.clear_gmail_oauth_tokens()
     from services.gmail_client import reset_gmail_oauth_service
     reset_gmail_oauth_service()
@@ -171,6 +227,9 @@ async def api_gmail_disconnect(request: Request):
 
 
 async def api_delete_oauth_client(request: Request):
+    auth_error = _admin_required(request)
+    if auth_error:
+        return auth_error
     try:
         settings_store.clear_gmail_oauth_tokens()
         from services.gmail_client import reset_gmail_oauth_service
@@ -718,6 +777,9 @@ async def api_test_mcp_tools(request: Request):
 
 
 async def api_upload_service_account(request: Request):
+    auth_error = _admin_required(request)
+    if auth_error:
+        return auth_error
     try:
         body = await request.json()
         sa_json = body.get("service_account")
@@ -761,6 +823,9 @@ async def api_service_account_info(request: Request):
 
 
 async def api_delete_service_account(request: Request):
+    auth_error = _admin_required(request)
+    if auth_error:
+        return auth_error
     try:
         settings_store.delete_service_account_from_db()
         from services.google_auth import reset_credentials_cache
@@ -781,6 +846,9 @@ async def api_list_sheets(request: Request):
 
 
 async def api_select_sheet(request: Request):
+    auth_error = _admin_required(request)
+    if auth_error:
+        return auth_error
     try:
         body = await request.json()
         sheet_id = body.get("id", "").strip()

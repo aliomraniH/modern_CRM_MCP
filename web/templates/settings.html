@@ -352,6 +352,14 @@ const SHEET_STATUS = "{{sheet_status}}";
 const SHEET_NAME = "{{sheet_name}}";
 const SHEET_ID = "{{sheet_id}}";
 const REDIRECT_URI = "{{redirect_uri}}";
+const ADMIN_TOKEN = "{{admin_token}}";
+
+function adminHeaders(extra = {}) {
+  return { "X-Admin-Token": ADMIN_TOKEN, "Content-Type": "application/json", ...extra };
+}
+function adminPostOpts(body) {
+  return { method: "POST", headers: adminHeaders(), body: body ? JSON.stringify(body) : undefined };
+}
 
 function copyMcpUrl() {
   const url = document.getElementById("mcpUrl").textContent;
@@ -428,7 +436,7 @@ async function generateMcpCredentials() {
   const resultEl = document.getElementById("mcpGenResult");
   if (!resultEl) return;
   try {
-    const resp = await fetch("/api/mcp-auth/generate", { method: "POST" });
+    const resp = await fetch("/api/mcp-auth/generate", adminPostOpts());
     const data = await resp.json();
     resultEl.innerHTML = `
       <div style="background:#e8f0fe;border:1px solid #d2e3fc;border-radius:8px;padding:16px;margin-top:12px">
@@ -712,11 +720,7 @@ function handleSaFileSelect(input) {
       return;
     }
     try {
-      const resp = await fetch("/api/service-account", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({service_account: jsonData}),
-      });
+      const resp = await fetch("/api/service-account", adminPostOpts({service_account: jsonData}));
       const data = await resp.json();
       if (data.error) {
         msgEl.innerHTML = `<p class="error-msg">${data.error}</p>`;
@@ -734,7 +738,7 @@ function handleSaFileSelect(input) {
 async function removeServiceAccount() {
   if (!confirm("Remove the service account? Google Sheets, Drive, and Docs access will stop working until you configure a new one.")) return;
   try {
-    const resp = await fetch("/api/service-account/delete", {method: "POST"});
+    const resp = await fetch("/api/service-account/delete", adminPostOpts());
     const data = await resp.json();
     if (data.error) {
       const msgEl = document.getElementById("saMsg");
@@ -965,11 +969,7 @@ function handleOAuthFileSelect(input) {
       return;
     }
     try {
-      const resp = await fetch("/api/oauth-client", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({json_file: jsonData}),
-      });
+      const resp = await fetch("/api/oauth-client", adminPostOpts({json_file: jsonData}));
       const text = await resp.text();
       let data;
       try {
@@ -1000,11 +1000,7 @@ async function saveOAuthCredentials() {
     return;
   }
   try {
-    const resp = await fetch("/api/oauth-client", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({client_id: clientId, client_secret: clientSecret}),
-    });
+    const resp = await fetch("/api/oauth-client", adminPostOpts({client_id: clientId, client_secret: clientSecret}));
     const text = await resp.text();
     let data;
     try {
@@ -1182,14 +1178,14 @@ async function testGmailFull() {
 
 async function disconnectGmail() {
   if (!confirm("Disconnect Gmail? You will need to re-authorize.")) return;
-  await fetch("/api/gmail-disconnect", {method: "POST"});
+  await fetch("/api/gmail-disconnect", adminPostOpts());
   location.reload();
 }
 
 async function removeOAuthConfig() {
   if (!confirm("This will remove your OAuth credentials and disconnect Gmail. You will need to set up OAuth again. Continue?")) return;
   try {
-    const resp = await fetch("/api/oauth-client/delete", {method: "POST"});
+    const resp = await fetch("/api/oauth-client/delete", adminPostOpts());
     const data = await resp.json();
     if (data.error) {
       alert("Error: " + data.error);
@@ -1344,11 +1340,7 @@ async function browseSheets() {
 
 async function selectSheet(id, name) {
   try {
-    const resp = await fetch("/api/select-sheet", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({id, name}),
-    });
+    const resp = await fetch("/api/select-sheet", adminPostOpts({id, name}));
     const data = await resp.json();
     if (data.error) {
       alert("Error: " + data.error);

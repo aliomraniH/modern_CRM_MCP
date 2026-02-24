@@ -21,6 +21,7 @@ from web.settings_store import (
     save_gmail_oauth_tokens,
     get_setting,
     set_setting,
+    delete_setting,
 )
 
 logger = logging.getLogger(__name__)
@@ -119,15 +120,15 @@ def get_authorization_url() -> tuple[Optional[str], Optional[str]]:
         prompt="consent",
         state=state,
     )
-    set_setting("oauth_state", state)
+    set_setting(f"oauth_state:{state}", "valid")
     return auth_url, state
 
 
 def verify_oauth_state(state: str) -> bool:
-    saved_state = get_setting("oauth_state")
-    if not saved_state or state != saved_state:
+    saved_state = get_setting(f"oauth_state:{state}")
+    if not saved_state:
         return False
-    set_setting("oauth_state", None)
+    delete_setting(f"oauth_state:{state}")
     return True
 
 
@@ -142,7 +143,6 @@ def exchange_code_for_tokens(code: str) -> dict:
         "refresh_token": creds.refresh_token,
         "token_uri": creds.token_uri,
         "client_id": creds.client_id,
-        "client_secret": creds.client_secret,
         "scopes": list(creds.scopes) if creds.scopes else GMAIL_SCOPES,
     }
     save_gmail_oauth_tokens(tokens)
@@ -173,12 +173,14 @@ def get_gmail_credentials() -> Optional[Credentials]:
     tokens = get_gmail_oauth_tokens()
     if not tokens:
         return None
+    config = get_oauth_client_config()
+    client_secret = config["web"]["client_secret"] if config and "web" in config else ""
     creds = Credentials(
         token=tokens.get("token"),
         refresh_token=tokens.get("refresh_token"),
         token_uri=tokens.get("token_uri", "https://oauth2.googleapis.com/token"),
         client_id=tokens.get("client_id"),
-        client_secret=tokens.get("client_secret"),
+        client_secret=client_secret,
         scopes=tokens.get("scopes", GMAIL_SCOPES),
     )
     if creds.expired and creds.refresh_token:

@@ -184,6 +184,12 @@ async def authorize_endpoint(request: Request):
             status_code=400,
         )
 
+    if not _is_safe_redirect_uri(redirect_uri):
+        return JSONResponse(
+            {"error": "invalid_request", "error_description": "redirect_uri must be an HTTPS URL (or http://localhost for development)"},
+            status_code=400,
+        )
+
     code = create_auth_code(
         client_id=client_id,
         redirect_uri=redirect_uri,
@@ -202,10 +208,27 @@ async def authorize_endpoint(request: Request):
 
 
 async def register_endpoint(request: Request):
+    if is_auth_enabled():
+        auth_error = await _check_mcp_auth(request)
+        if auth_error:
+            return JSONResponse(
+                {"error": "unauthorized", "error_description": "Bearer token required to access registration endpoint."},
+                status_code=401,
+                headers={"WWW-Authenticate": 'Bearer realm="mcp"'},
+            )
     try:
         body = await request.json()
     except Exception:
         return JSONResponse({"error": "invalid_request"}, status_code=400)
+    if not is_auth_enabled():
+        return JSONResponse({
+            "client_id": "not_configured",
+            "client_secret_expires_at": 0,
+            "grant_types": ["authorization_code", "client_credentials"],
+            "response_types": ["code"],
+            "redirect_uris": body.get("redirect_uris", []),
+            "token_endpoint_auth_method": "client_secret_post",
+        }, status_code=201)
     client_id = (os.environ.get("MCP_CLIENT_ID") or "").strip()
     return JSONResponse({
         "client_id": client_id,
@@ -217,7 +240,36 @@ async def register_endpoint(request: Request):
     }, status_code=201)
 
 
+import time as _time
+_token_rate_limit: dict[str, list[float]] = {}
+_TOKEN_RATE_LIMIT_MAX = 10
+_TOKEN_RATE_LIMIT_WINDOW = 60
+
+
+def _check_token_rate_limit(request: Request) -> Optional[JSONResponse]:
+    client_ip = request.client.host if request.client else "unknown"
+    now = _time.time()
+    window_start = now - _TOKEN_RATE_LIMIT_WINDOW
+    timestamps = _token_rate_limit.get(client_ip, [])
+    timestamps = [t for t in timestamps if t > window_start]
+    if len(timestamps) >= _TOKEN_RATE_LIMIT_MAX:
+        return JSONResponse(
+            {"error": "rate_limit_exceeded", "error_description": "Too many token requests. Try again later."},
+            status_code=429,
+            headers={"Retry-After": str(_TOKEN_RATE_LIMIT_WINDOW)},
+        )
+    timestamps.append(now)
+    _token_rate_limit[client_ip] = timestamps
+    if len(_token_rate_limit) > 1000:
+        cutoff = now - _TOKEN_RATE_LIMIT_WINDOW * 2
+        _token_rate_limit.clear()
+    return None
+
+
 async def token_endpoint(request: Request):
+    rate_error = _check_token_rate_limit(request)
+    if rate_error:
+        return rate_error
     try:
         body = await request.form()
         grant_type = body.get("grant_type", "")
@@ -301,14 +353,35 @@ class AuthenticatedMCPEndpoint:
         await mcp_handler(scope, receive, send)
 
 
-def _is_dev_request(request: Request) -> bool:
-    host = request.headers.get("host", "")
-    dev_domain = os.environ.get("REPLIT_DEV_DOMAIN", "")
-    if dev_domain and dev_domain in host:
-        return True
-    if "localhost" in host or "127.0.0.1" in host:
+def _is_safe_redirect_uri(uri: str) -> bool:
+    from urllib.parse import urlparse
+    if not uri:
+        return False
+    try:
+        parsed = urlparse(uri)
+    except Exception:
+        return False
+    scheme = parsed.scheme.lower()
+    if scheme in ("javascript", "data", "vbscript", "file", "blob"):
+        return False
+    hostname = (parsed.hostname or "").lower()
+    if scheme == "http":
+        if hostname in ("localhost", "127.0.0.1", "::1"):
+            return True
+        return False
+    if scheme == "https":
+        if not hostname:
+            return False
         return True
     return False
+
+
+def _is_dev_request(request: Request) -> bool:
+    if os.environ.get("REPLIT_DEPLOYMENT"):
+        return False
+    if os.environ.get("REPLIT_DEV_DOMAIN"):
+        return True
+    return True
 
 
 async def api_mcp_auth_status(request: Request):
@@ -329,6 +402,10 @@ async def api_mcp_auth_generate(request: Request):
             {"error": "Credential generation is only available in the development environment."},
             status_code=403,
         )
+    from web.routes import _admin_required
+    auth_error = _admin_required(request)
+    if auth_error:
+        return auth_error
     client_id, client_secret = generate_credentials()
     return JSONResponse({
         "client_id": client_id,
@@ -359,6 +436,9 @@ app = Starlette(
 
 if __name__ == "__main__":
     logger.info(f"Starting Google Workspace CRM server on port {MCP_SERVER_PORT}...")
+
+    if not is_auth_enabled():
+        logger.warning("SECURITY: MCP endpoint authentication is DISABLED. Set MCP_CLIENT_ID and MCP_CLIENT_SECRET secrets to protect the /mcp endpoint.")
 
     from config import validate_config_soft
     issues = validate_config_soft()
