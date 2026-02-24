@@ -13,6 +13,7 @@ from typing import Optional
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
 
+from config import GMAIL_SCOPES
 from web.settings_store import (
     get_oauth_client_config,
     save_oauth_client_config,
@@ -23,14 +24,6 @@ from web.settings_store import (
 )
 
 logger = logging.getLogger(__name__)
-
-GMAIL_SCOPES = [
-    "https://www.googleapis.com/auth/gmail.send",
-    "https://www.googleapis.com/auth/gmail.readonly",
-    "https://www.googleapis.com/auth/gmail.compose",
-    "https://www.googleapis.com/auth/gmail.modify",
-    "https://mail.google.com/",
-]
 
 
 def get_redirect_uri() -> str:
@@ -150,6 +143,8 @@ def exchange_code_for_tokens(code: str) -> dict:
         "scopes": list(creds.scopes) if creds.scopes else GMAIL_SCOPES,
     }
     save_gmail_oauth_tokens(tokens)
+    from services.gmail_client import reset_gmail_oauth_service
+    reset_gmail_oauth_service()
     return tokens
 
 
