@@ -118,6 +118,18 @@ def get_service_account_info_from_file() -> Optional[dict]:
     return None
 
 
+def get_service_account_from_db() -> Optional[dict]:
+    return get_setting("service_account_json")
+
+
+def save_service_account_to_db(sa_json: dict):
+    set_setting("service_account_json", sa_json)
+
+
+def delete_service_account_from_db():
+    delete_setting("service_account_json")
+
+
 def get_oauth_client_config() -> Optional[dict]:
     return get_setting("oauth_client_config")
 

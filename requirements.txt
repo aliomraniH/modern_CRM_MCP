@@ -12,3 +12,12 @@ google-auth-oauthlib
 starlette
 uvicorn
 psycopg2-binary
+google-api-python-client
+google-auth
+google-auth-oauthlib
+gspread
+mcp[cli]
+psycopg2-binary
+pydantic
+starlette
+uvicorn

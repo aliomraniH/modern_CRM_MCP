@@ -27,8 +27,11 @@ logger = logging.getLogger(__name__)
 
 
 def get_redirect_uri() -> str:
-    domain = os.environ.get("REPLIT_DOMAINS", os.environ.get("REPLIT_DEV_DOMAIN", "localhost:5000"))
-    return f"https://{domain}/auth/callback"
+    domains_raw = os.environ.get("REPLIT_DOMAINS", os.environ.get("REPLIT_DEV_DOMAIN", ""))
+    domain = domains_raw.split(",")[0].strip() if domains_raw else ""
+    if domain:
+        return f"https://{domain}/auth/callback"
+    return "http://localhost:5000/auth/callback"
 
 
 def has_oauth_client_config() -> bool:
@@ -146,6 +149,24 @@ def exchange_code_for_tokens(code: str) -> dict:
     from services.gmail_client import reset_gmail_oauth_service
     reset_gmail_oauth_service()
     return tokens
+
+
+def clear_oauth_client_config():
+    from web.settings_store import delete_setting
+    delete_setting("oauth_client_config")
+    logger.info("OAuth client config cleared from database")
+
+
+def get_oauth_client_summary() -> Optional[dict]:
+    config = get_oauth_client_config()
+    if not config or "web" not in config:
+        return None
+    client_id = config["web"].get("client_id", "")
+    masked_id = client_id[:20] + "..." if len(client_id) > 20 else client_id
+    return {
+        "client_id_masked": masked_id,
+        "redirect_uri": get_redirect_uri(),
+    }
 
 
 def get_gmail_credentials() -> Optional[Credentials]:

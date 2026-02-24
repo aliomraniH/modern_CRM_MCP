@@ -32,6 +32,11 @@ def _base_credentials() -> service_account.Credentials:
     return creds
 
 
+def reset_credentials_cache():
+    _base_credentials.cache_clear()
+    logger.info("Service account credentials cache cleared")
+
+
 def get_sheets_credentials() -> service_account.Credentials:
     """Get credentials scoped for Google Sheets and Drive.
 

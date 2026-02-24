@@ -3,21 +3,13 @@ from typing import Optional
 
 from googleapiclient.discovery import build
 
-from web.settings_store import get_service_account_info_from_file
-
 logger = logging.getLogger(__name__)
 
 
 def _get_service_account_credentials():
     from google.oauth2 import service_account
-    info = get_service_account_info_from_file()
-    if not info:
-        import os, json
-        raw = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON")
-        if raw:
-            info = json.loads(raw)
-    if not info:
-        raise RuntimeError("No service account configured")
+    from config import get_service_account_info
+    info = get_service_account_info()
     scopes = [
         "https://www.googleapis.com/auth/spreadsheets",
         "https://www.googleapis.com/auth/drive.readonly",

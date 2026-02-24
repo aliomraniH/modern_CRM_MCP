@@ -22,6 +22,17 @@
   .header p { font-size: 14px; opacity: 0.85; margin-top: 4px; }
   .container { max-width: 900px; margin: 24px auto; padding: 0 16px; }
 
+  .section-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    color: #80868b;
+    margin: 28px 0 10px;
+    padding-left: 4px;
+  }
+  .section-label:first-child { margin-top: 0; }
+
   .card {
     background: white;
     border-radius: 12px;
@@ -42,6 +53,13 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+  .card-desc {
+    font-size: 13px;
+    color: #80868b;
+    margin: -12px 0 16px;
+    padding-left: 28px;
+    line-height: 1.5;
   }
   .status-badge {
     display: inline-block;
@@ -71,6 +89,7 @@
   .btn-primary { background: #1a73e8; color: white; }
   .btn-danger { background: #ea4335; color: white; }
   .btn-secondary { background: #f1f3f4; color: #5f6368; border: 1px solid #dadce0; }
+  .btn-sm { padding: 6px 12px; font-size: 12px; }
   .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
 
   .info-row {
@@ -108,6 +127,56 @@
     font-size: 12px;
     color: #80868b;
     margin-top: 4px;
+    line-height: 1.5;
+  }
+
+  .redirect-uri-box {
+    background: #fff3e0;
+    border: 2px solid #ff9800;
+    border-radius: 8px;
+    padding: 14px 16px;
+    margin: 12px 0;
+  }
+  .redirect-uri-box label {
+    font-size: 12px;
+    font-weight: 700;
+    color: #e65100;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    display: block;
+    margin-bottom: 6px;
+  }
+  .redirect-uri-box .uri-value {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: white;
+    border: 1px solid #ffcc80;
+    border-radius: 6px;
+    padding: 8px 12px;
+  }
+  .redirect-uri-box .uri-value code {
+    flex: 1;
+    font-family: 'Fira Code', monospace;
+    font-size: 12px;
+    word-break: break-all;
+    color: #bf360c;
+  }
+  .redirect-uri-box .uri-value button {
+    padding: 4px 12px;
+    background: #ff9800;
+    color: white;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .redirect-uri-box .uri-note {
+    font-size: 11px;
+    color: #e65100;
+    margin-top: 6px;
     line-height: 1.5;
   }
 
@@ -183,6 +252,8 @@
   .success-msg { color: #137333; font-size: 13px; margin-top: 8px; }
 
   .icon { font-size: 20px; }
+
+  .divider { border: none; border-top: 1px solid #e0e0e0; margin: 20px 0; }
 </style>
 </head>
 <body>
@@ -206,14 +277,38 @@
     </div>
   </div>
 
+  <!-- ═══ GOOGLE WORKSPACE (Service Account) ═══ -->
+  <div class="section-label">Google Workspace &mdash; Sheets, Drive &amp; Docs</div>
+
   <!-- Service Account -->
   <div class="card">
     <div class="card-header">
       <h2><span class="icon">&#128273;</span> Service Account</h2>
-      <span id="saBadge" class="status-badge {{sa_status}}"></span>
+      <span id="saBadge" class="status-badge"></span>
     </div>
+    <p class="card-desc">
+      The service account provides access to Google Sheets, Drive, and Docs.
+      Share spreadsheets and folders with the service account email to grant access.
+      This is a server-level credential &mdash; it is not tied to any individual Gmail account.
+    </p>
     <div id="saInfo"></div>
   </div>
+
+  <!-- Google Sheets -->
+  <div class="card">
+    <div class="card-header">
+      <h2><span class="icon">&#128196;</span> Google Sheets (CRM Database)</h2>
+      <span id="sheetsBadge" class="status-badge"></span>
+    </div>
+    <p class="card-desc">
+      Select a Google Sheet to use as the CRM contact database.
+      The sheet must be shared with the service account email above.
+    </p>
+    <div id="sheetsContent"></div>
+  </div>
+
+  <!-- ═══ PERSONAL EMAIL ═══ -->
+  <div class="section-label">Personal Email &mdash; Gmail</div>
 
   <!-- Gmail OAuth -->
   <div class="card">
@@ -221,16 +316,11 @@
       <h2><span class="icon">&#9993;</span> Gmail Connection</h2>
       <span id="gmailBadge" class="status-badge"></span>
     </div>
+    <p class="card-desc">
+      Connect your personal Gmail account to send, read, and search emails through the CRM.
+      This uses OAuth2 &mdash; only your account is authorized, and you can disconnect anytime.
+    </p>
     <div id="gmailContent"></div>
-  </div>
-
-  <!-- Google Sheets -->
-  <div class="card">
-    <div class="card-header">
-      <h2><span class="icon">&#128196;</span> Google Sheets</h2>
-      <span id="sheetsBadge" class="status-badge"></span>
-    </div>
-    <div id="sheetsContent"></div>
   </div>
 
 </div>
@@ -254,18 +344,158 @@ function copyMcpUrl() {
   });
 }
 
+function copyRedirectUri(btn) {
+  navigator.clipboard.writeText(REDIRECT_URI).then(() => {
+    btn.textContent = "Copied!";
+    btn.style.background = "#4caf50";
+    setTimeout(() => { btn.textContent = "Copy"; btn.style.background = "#ff9800"; }, 2000);
+  });
+}
+
 function renderServiceAccount() {
   const badge = document.getElementById("saBadge");
   const info = document.getElementById("saInfo");
   if (SA_STATUS === "connected") {
     badge.className = "status-badge status-connected";
     badge.textContent = "Connected";
-    info.innerHTML = `<div class="info-row"><strong>Email:</strong> ${SA_EMAIL}</div>
-      <p class="help-text">This service account is used for Google Sheets, Drive, and Docs access.</p>`;
+    info.innerHTML = `
+      <div class="info-row"><strong>Email:</strong> ${SA_EMAIL}</div>
+      <p class="help-text" style="margin-bottom:12px">Share your Google Sheets, Drive folders, and Docs with this email address to grant access.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn btn-primary" onclick="testServiceAccount()">Test Connection</button>
+        <button class="btn btn-secondary" onclick="toggleSaUpload()">Replace</button>
+        <button class="btn btn-danger" onclick="removeServiceAccount()">Remove</button>
+      </div>
+      <div id="saTestResult"></div>
+      <div id="saUploadSection" class="collapsible-content">
+        ${renderSaUploadForm()}
+      </div>
+      <div id="saMsg"></div>`;
   } else {
     badge.className = "status-badge status-disconnected";
     badge.textContent = "Not Configured";
-    info.innerHTML = `<p class="error-msg">No service account JSON found. Upload it to the data/ directory.</p>`;
+    info.innerHTML = `
+      <p style="font-size:14px;color:#5f6368;margin-bottom:12px">Upload your service account JSON file to connect Google Sheets, Drive, and Docs.</p>
+      ${renderSaUploadForm()}
+      <div id="saMsg"></div>`;
+  }
+}
+
+function renderSaUploadForm() {
+  return `
+    <div style="margin-top:12px">
+      <p class="help-text" style="margin-bottom:8px">Upload the service account JSON key file from your Google Cloud Console.</p>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <label class="btn btn-primary" style="margin:0;cursor:pointer">
+          Upload JSON File
+          <input type="file" id="saJsonFile" accept=".json,application/json" style="display:none" onchange="handleSaFileSelect(this)">
+        </label>
+        <span id="saFileName" style="font-size:13px;color:#5f6368"></span>
+      </div>
+      <div id="saFileMsg" style="margin-top:8px"></div>
+    </div>`;
+}
+
+function toggleSaUpload() {
+  const el = document.getElementById("saUploadSection");
+  if (el) el.classList.toggle("open");
+}
+
+function handleSaFileSelect(input) {
+  const file = input.files[0];
+  const nameEl = document.getElementById("saFileName");
+  const msgEl = document.getElementById("saFileMsg");
+  if (!file) return;
+  nameEl.textContent = file.name;
+  msgEl.innerHTML = '<p style="font-size:13px;color:#5f6368">Uploading...</p>';
+  const reader = new FileReader();
+  reader.onload = async function(e) {
+    let jsonData;
+    try {
+      jsonData = JSON.parse(e.target.result);
+    } catch (err) {
+      msgEl.innerHTML = '<p class="error-msg">Invalid JSON file.</p>';
+      return;
+    }
+    try {
+      const resp = await fetch("/api/service-account", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({service_account: jsonData}),
+      });
+      const data = await resp.json();
+      if (data.error) {
+        msgEl.innerHTML = `<p class="error-msg">${data.error}</p>`;
+      } else {
+        msgEl.innerHTML = `<p class="success-msg">Service account saved! Email: ${data.email}</p>`;
+        setTimeout(() => location.reload(), 1500);
+      }
+    } catch (err) {
+      msgEl.innerHTML = `<p class="error-msg">Network error: ${err.message}</p>`;
+    }
+  };
+  reader.readAsText(file);
+}
+
+async function removeServiceAccount() {
+  if (!confirm("Remove the service account? Google Sheets, Drive, and Docs access will stop working until you configure a new one.")) return;
+  try {
+    const resp = await fetch("/api/service-account/delete", {method: "POST"});
+    const data = await resp.json();
+    if (data.error) {
+      const msgEl = document.getElementById("saMsg");
+      if (msgEl) msgEl.innerHTML = `<p class="error-msg">${data.error}</p>`;
+    } else {
+      location.reload();
+    }
+  } catch (e) {
+    alert("Error: " + e.message);
+  }
+}
+
+async function testServiceAccount() {
+  const resultEl = document.getElementById("saTestResult");
+  if (!resultEl) return;
+  resultEl.innerHTML = '<p style="font-size:13px;color:#5f6368;margin-top:10px">Testing connections to Google APIs...</p>';
+  try {
+    const resp = await fetch("/api/service-account/test");
+    const data = await resp.json();
+    if (data.status === "error" && data.message) {
+      resultEl.innerHTML = `
+        <div style="background:#fce8e6;border:1px solid #f5c6cb;border-radius:8px;padding:12px 16px;margin-top:10px;font-size:13px">
+          <strong style="color:#c5221f">Test failed</strong><br>${data.message}
+        </div>`;
+      return;
+    }
+    let html = '<div style="margin-top:10px;border:1px solid #dadce0;border-radius:8px;overflow:hidden">';
+    for (const svc of data.services) {
+      const ok = svc.status === "ok";
+      const skipped = svc.status === "skipped";
+      const bg = ok ? "#e6f4ea" : (skipped ? "#fef7e0" : "#fce8e6");
+      const color = ok ? "#137333" : (skipped ? "#b06000" : "#c5221f");
+      const icon = ok ? "\u2713" : (skipped ? "\u2014" : "\u2717");
+      const label = svc.service.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+      const detail = ok || skipped ? svc.detail : (svc.error || "Unknown error");
+      let filesHtml = '';
+      if (svc.files && svc.files.length > 0) {
+        filesHtml = '<ul style="margin:4px 0 0 0;padding-left:18px;font-size:12px;color:#5f6368">';
+        for (const f of svc.files) {
+          filesHtml += `<li style="margin:2px 0">${f.name}</li>`;
+        }
+        filesHtml += '</ul>';
+      }
+      html += `<div style="padding:10px 16px;background:${bg};border-bottom:1px solid #e0e0e0;font-size:13px;display:flex;align-items:flex-start;gap:8px">
+        <span style="color:${color};font-weight:700;font-size:15px">${icon}</span>
+        <div><strong style="color:${color}">${label}</strong><br><span style="color:#5f6368">${detail}</span>${filesHtml}</div>
+      </div>`;
+    }
+    html += '</div>';
+    const summary = data.failed === 0
+      ? `<p style="font-size:13px;color:#137333;margin-top:8px;font-weight:600">All ${data.total} services passed</p>`
+      : `<p style="font-size:13px;color:#c5221f;margin-top:8px;font-weight:600">${data.passed}/${data.total} services passed, ${data.failed} failed</p>`;
+    resultEl.innerHTML = html + summary;
+  } catch (e) {
+    resultEl.innerHTML = '<p class="error-msg" style="margin-top:10px">Error: ' + e.message + '</p>';
   }
 }
 
@@ -277,56 +507,145 @@ function renderGmail() {
     badge.className = "status-badge status-connected";
     badge.textContent = "Connected";
     content.innerHTML = `
-      <p style="font-size:14px;color:#5f6368;margin-bottom:12px">Gmail is connected via OAuth2. You can send, read, and search emails.</p>
-      <button class="btn btn-danger" onclick="disconnectGmail()">Disconnect Gmail</button>`;
+      <p style="font-size:14px;color:#5f6368;margin-bottom:12px">Your Gmail account is connected via OAuth2. You can send, read, and search emails.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+        <button class="btn btn-primary" onclick="testGmailConnection()">Test Connection</button>
+        <button class="btn btn-danger" onclick="disconnectGmail()">Disconnect Gmail</button>
+        <button class="btn btn-secondary" onclick="toggleOAuthSetup()">Edit OAuth Credentials</button>
+        <button class="btn btn-danger" style="background:#b71c1c" onclick="removeOAuthConfig()">Remove All OAuth Config</button>
+      </div>
+      <div id="gmailTestResult"></div>
+      <div id="oauthSetup" class="collapsible-content">
+        ${renderOAuthForm()}
+      </div>`;
   } else {
     badge.className = "status-badge status-disconnected";
     badge.textContent = "Not Connected";
 
     if (OAUTH_CONFIGURED) {
       content.innerHTML = `
-        <p style="font-size:14px;color:#5f6368;margin-bottom:12px">OAuth credentials are configured. Click below to authorize Gmail access.</p>
-        <a href="/auth/gmail" class="btn btn-primary">Connect Gmail</a>`;
+        <p style="font-size:14px;color:#5f6368;margin-bottom:12px">OAuth credentials are configured. Click below to authorize your Gmail account.</p>
+        <div id="oauthClientInfo" style="margin-bottom:12px"></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+          <button class="btn btn-primary" onclick="connectGmail()">Connect Gmail</button>
+          <button class="btn btn-secondary" onclick="toggleOAuthSetup()">Edit Credentials</button>
+          <button class="btn btn-danger" onclick="removeOAuthConfig()">Remove Credentials</button>
+        </div>
+        <div id="gmailConnectMsg"></div>
+        <div style="background:#fef7e0;border:1px solid #f0c36d;border-radius:8px;padding:12px 16px;margin-bottom:12px;font-size:13px;line-height:1.6">
+          <strong>Getting redirect_uri_mismatch or 403 error?</strong>
+          <ul style="margin:4px 0 0 16px;padding:0">
+            <li>Copy the <strong>Redirect URI</strong> shown below and paste it <em>exactly</em> into your Google Cloud Console &rarr; <a href="https://console.cloud.google.com/apis/credentials" target="_blank">OAuth client</a> &rarr; Authorized redirect URIs</li>
+            <li>Enable the <a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank">Gmail API</a> in your Google Cloud project</li>
+            <li>Configure the <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank">OAuth consent screen</a></li>
+            <li>Add your email as a <strong>Test user</strong> (if the app is in "Testing" mode)</li>
+          </ul>
+        </div>
+        ${renderRedirectUriBox()}
+        <div id="oauthSetup" class="collapsible-content">
+          ${renderOAuthForm()}
+        </div>`;
+      loadOAuthClientInfo();
     } else {
       content.innerHTML = `
-        <p style="font-size:14px;color:#5f6368;margin-bottom:12px">Set up OAuth2 credentials to connect your Gmail account.</p>
+        <p style="font-size:14px;color:#5f6368;margin-bottom:12px">Set up OAuth2 credentials to connect your personal Gmail account.</p>
         <button class="btn btn-secondary" onclick="toggleOAuthSetup()">Set Up OAuth Credentials</button>
         <div id="oauthSetup" class="collapsible-content">
-          <div class="step-instructions">
-            <ol>
-              <li>Go to <a href="https://console.cloud.google.com/apis/credentials" target="_blank">Google Cloud Console &rarr; Credentials</a></li>
-              <li>Click <strong>Create Credentials</strong> &rarr; <strong>OAuth client ID</strong></li>
-              <li>Application type: <strong>Web application</strong></li>
-              <li>Add this as an <strong>Authorized redirect URI</strong>:<br>
-                <code>${REDIRECT_URI}</code></li>
-              <li>Download the JSON file, or copy the Client ID and Secret</li>
-            </ol>
-          </div>
-          <h3 style="font-size:15px;margin:16px 0 8px;font-weight:600;">Option 1: Upload OAuth JSON File</h3>
-          <p class="help-text" style="margin-bottom:8px">Upload the <code>credentials.json</code> file downloaded from Google Cloud Console.</p>
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-            <label class="btn btn-primary" style="margin:0;cursor:pointer">
-              Choose JSON File
-              <input type="file" id="oauthJsonFile" accept=".json,application/json" style="display:none" onchange="handleOAuthFileSelect(this)">
-            </label>
-            <span id="oauthFileName" style="font-size:13px;color:#5f6368"></span>
-          </div>
-          <div id="oauthFileMsg" style="margin-top:8px"></div>
-          <hr style="margin:20px 0;border:none;border-top:1px solid #e0e0e0">
-          <h3 style="font-size:15px;margin:0 0 8px;font-weight:600;">Option 2: Enter Manually</h3>
-          <div class="input-group">
-            <label>OAuth Client ID</label>
-            <input type="text" id="oauthClientId" placeholder="xxxxxxxxxxxx.apps.googleusercontent.com">
-          </div>
-          <div class="input-group">
-            <label>OAuth Client Secret</label>
-            <input type="password" id="oauthClientSecret" placeholder="GOCSPX-...">
-          </div>
-          <button class="btn btn-primary" onclick="saveOAuthCredentials()">Save &amp; Continue</button>
-          <div id="oauthMsg"></div>
+          ${renderOAuthForm()}
         </div>`;
     }
   }
+}
+
+function renderRedirectUriBox() {
+  return `
+    <div class="redirect-uri-box">
+      <label>Redirect URI &mdash; Add this to Google Cloud Console</label>
+      <div class="uri-value">
+        <code id="redirectUriValue">${REDIRECT_URI}</code>
+        <button onclick="copyRedirectUri(this)">Copy</button>
+      </div>
+      <div class="uri-note">
+        This URI must be added <em>exactly</em> as shown under <strong>Authorized redirect URIs</strong> in your Google Cloud OAuth client settings. Even a trailing slash difference will cause a <code>redirect_uri_mismatch</code> error.
+      </div>
+    </div>`;
+}
+
+function renderOAuthForm() {
+  return `
+    ${renderRedirectUriBox()}
+    <div class="step-instructions">
+      <p style="font-weight:600;font-size:14px;margin-bottom:10px">Step 1: Enable the Gmail API</p>
+      <p style="margin-bottom:6px">In your Google Cloud project, enable:</p>
+      <ul style="margin:0 0 8px 20px;list-style:disc">
+        <li><a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank">Gmail API</a></li>
+      </ul>
+      <p style="font-size:12px;color:#666">Go to <strong>APIs &amp; Services</strong> &rarr; <strong>Enabled APIs &amp; services</strong> to verify.</p>
+
+      <hr style="margin:16px 0;border:none;border-top:1px solid #ddd">
+
+      <p style="font-weight:600;font-size:14px;margin-bottom:10px">Step 2: Configure the OAuth Consent Screen</p>
+      <p style="margin-bottom:6px">Go to <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank">OAuth consent screen</a>:</p>
+      <ol style="margin:0 0 8px 20px">
+        <li style="margin-bottom:6px"><strong>User Type:</strong> Select <strong>External</strong> (unless you have Google Workspace, then use Internal) &rarr; Click <strong>Create</strong></li>
+        <li style="margin-bottom:6px"><strong>App information:</strong>
+          <ul style="margin:4px 0 4px 16px;list-style:disc">
+            <li>App name: enter any name (e.g. "My CRM")</li>
+            <li>User support email: select your email</li>
+            <li>Developer contact email: enter your email</li>
+          </ul>
+          Click <strong>Save and Continue</strong>
+        </li>
+        <li style="margin-bottom:6px"><strong>Scopes:</strong> Click <strong>Add or Remove Scopes</strong>, then add:
+          <ul style="margin:4px 0 4px 16px;list-style:disc">
+            <li><code>https://www.googleapis.com/auth/gmail.send</code></li>
+            <li><code>https://www.googleapis.com/auth/gmail.readonly</code></li>
+            <li><code>https://www.googleapis.com/auth/gmail.compose</code></li>
+            <li><code>https://www.googleapis.com/auth/gmail.modify</code></li>
+            <li><code>https://mail.google.com/</code></li>
+          </ul>
+          Click <strong>Update</strong>, then <strong>Save and Continue</strong>
+        </li>
+        <li style="margin-bottom:6px"><strong style="color:#c5221f">Test users (CRITICAL):</strong> Click <strong>+ Add Users</strong> and add <em>your own Gmail address</em>. Without this, you will get a <strong>403 error</strong>.
+          <br>Click <strong>Save and Continue</strong>
+        </li>
+        <li>Review the summary and click <strong>Back to Dashboard</strong></li>
+      </ol>
+
+      <hr style="margin:16px 0;border:none;border-top:1px solid #ddd">
+
+      <p style="font-weight:600;font-size:14px;margin-bottom:10px">Step 3: Create OAuth Client Credentials</p>
+      <ol style="margin:0 0 8px 20px">
+        <li style="margin-bottom:6px">Go to <a href="https://console.cloud.google.com/apis/credentials" target="_blank">Credentials</a> &rarr; Click <strong>+ Create Credentials</strong> &rarr; <strong>OAuth client ID</strong></li>
+        <li style="margin-bottom:6px">Application type: <strong>Web application</strong></li>
+        <li style="margin-bottom:6px">Name: anything you like (e.g. "CRM OAuth")</li>
+        <li style="margin-bottom:6px">Under <strong>Authorized redirect URIs</strong>, click <strong>+ Add URI</strong> and paste the Redirect URI shown above</li>
+        <li style="margin-bottom:6px">Click <strong>Create</strong></li>
+        <li>A popup will show your <strong>Client ID</strong> and <strong>Client Secret</strong>. Copy them below, or download the JSON file.</li>
+      </ol>
+    </div>
+    <h3 style="font-size:15px;margin:16px 0 8px;font-weight:600;">Option 1: Upload OAuth JSON File</h3>
+    <p class="help-text" style="margin-bottom:8px">Upload the <code>credentials.json</code> file downloaded from Google Cloud Console.</p>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <label class="btn btn-primary" style="margin:0;cursor:pointer">
+        Choose JSON File
+        <input type="file" id="oauthJsonFile" accept=".json,application/json" style="display:none" onchange="handleOAuthFileSelect(this)">
+      </label>
+      <span id="oauthFileName" style="font-size:13px;color:#5f6368"></span>
+    </div>
+    <div id="oauthFileMsg" style="margin-top:8px"></div>
+    <hr style="margin:20px 0;border:none;border-top:1px solid #e0e0e0">
+    <h3 style="font-size:15px;margin:0 0 8px;font-weight:600;">Option 2: Enter Manually</h3>
+    <div class="input-group">
+      <label>OAuth Client ID</label>
+      <input type="text" id="oauthClientId" placeholder="xxxxxxxxxxxx.apps.googleusercontent.com">
+    </div>
+    <div class="input-group">
+      <label>OAuth Client Secret</label>
+      <input type="password" id="oauthClientSecret" placeholder="GOCSPX-...">
+    </div>
+    <button class="btn btn-primary" onclick="saveOAuthCredentials()">Save &amp; Continue</button>
+    <div id="oauthMsg"></div>`;
 }
 
 function toggleOAuthSetup() {
@@ -367,8 +686,8 @@ function handleOAuthFileSelect(input) {
       if (data.error) {
         msgEl.innerHTML = `<p class="error-msg">${data.error}</p>`;
       } else {
-        msgEl.innerHTML = '<p class="success-msg">OAuth credentials saved! Redirecting to Gmail authorization...</p>';
-        setTimeout(() => window.location.href = "/auth/gmail", 1000);
+        msgEl.innerHTML = '<p class="success-msg">OAuth credentials saved! Click "Connect Gmail" to authorize.</p>';
+        setTimeout(() => location.reload(), 1500);
       }
     } catch (err) {
       msgEl.innerHTML = `<p class="error-msg">Network error: ${err.message}</p>`;
@@ -402,11 +721,90 @@ async function saveOAuthCredentials() {
     if (data.error) {
       msg.innerHTML = `<p class="error-msg">${data.error}</p>`;
     } else {
-      msg.innerHTML = '<p class="success-msg">Saved! Redirecting to Gmail authorization...</p>';
-      setTimeout(() => window.location.href = "/auth/gmail", 1000);
+      msg.innerHTML = '<p class="success-msg">Saved! Click "Connect Gmail" to authorize.</p>';
+      setTimeout(() => location.reload(), 1500);
     }
   } catch (e) {
     msg.innerHTML = `<p class="error-msg">Network error: ${e.message}</p>`;
+  }
+}
+
+async function connectGmail() {
+  const msgEl = document.getElementById("gmailConnectMsg");
+  if (msgEl) msgEl.innerHTML = '<p style="font-size:13px;color:#5f6368">Opening Google authorization in a new tab...</p>';
+  try {
+    const resp = await fetch("/auth/gmail", {headers: {"Accept": "application/json"}, redirect: "manual"});
+    const contentType = resp.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      window.open("/auth/gmail", "_blank");
+      if (msgEl) msgEl.innerHTML = oauthOpenedMsg();
+      startOAuthPolling();
+      return;
+    }
+    const data = await resp.json();
+    if (data.error) {
+      if (msgEl) msgEl.innerHTML = '<p class="error-msg">' + data.error + '</p>';
+      return;
+    }
+    if (data.auth_url) {
+      window.open(data.auth_url, "_blank");
+      if (msgEl) msgEl.innerHTML = oauthOpenedMsg();
+      startOAuthPolling();
+    }
+  } catch (e) {
+    window.open("/auth/gmail", "_blank");
+    if (msgEl) msgEl.innerHTML = oauthOpenedMsg();
+    startOAuthPolling();
+  }
+}
+
+function oauthOpenedMsg() {
+  return `
+    <div style="background:#e8f0fe;border:1px solid #aecbfa;border-radius:8px;padding:12px 16px;margin-top:8px;font-size:13px;line-height:1.6">
+      <strong>A new tab has been opened</strong> for Google authorization.<br>
+      After you approve access in the new tab, come back here and <button class="btn btn-primary btn-sm" onclick="location.reload()">Refresh this page</button>
+    </div>`;
+}
+
+function startOAuthPolling() {
+  let attempts = 0;
+  const poll = setInterval(async () => {
+    attempts++;
+    if (attempts > 60) { clearInterval(poll); return; }
+    try {
+      const resp = await fetch("/api/status");
+      const data = await resp.json();
+      if (data.gmail && data.gmail.status === "connected") {
+        clearInterval(poll);
+        location.reload();
+      }
+    } catch (e) {}
+  }, 5000);
+}
+
+async function testGmailConnection() {
+  const resultEl = document.getElementById("gmailTestResult");
+  if (!resultEl) return;
+  resultEl.innerHTML = '<p style="font-size:13px;color:#5f6368">Testing Gmail connection...</p>';
+  try {
+    const resp = await fetch("/api/gmail-test");
+    const data = await resp.json();
+    if (data.status === "success") {
+      resultEl.innerHTML = `
+        <div style="background:#e6f4ea;border:1px solid #a8dab5;border-radius:8px;padding:12px 16px;margin-bottom:12px;font-size:13px">
+          <strong style="color:#137333">Connection successful!</strong><br>
+          Email: ${data.email}<br>
+          Messages in mailbox: ${data.messages_total.toLocaleString()}
+        </div>`;
+    } else {
+      resultEl.innerHTML = `
+        <div style="background:#fce8e6;border:1px solid #f5c6cb;border-radius:8px;padding:12px 16px;margin-bottom:12px;font-size:13px">
+          <strong style="color:#c5221f">Connection failed</strong><br>
+          ${data.message}
+        </div>`;
+    }
+  } catch (e) {
+    resultEl.innerHTML = '<p class="error-msg">Error: ' + e.message + '</p>';
   }
 }
 
@@ -414,6 +812,97 @@ async function disconnectGmail() {
   if (!confirm("Disconnect Gmail? You will need to re-authorize.")) return;
   await fetch("/api/gmail-disconnect", {method: "POST"});
   location.reload();
+}
+
+async function removeOAuthConfig() {
+  if (!confirm("This will remove your OAuth credentials and disconnect Gmail. You will need to set up OAuth again. Continue?")) return;
+  try {
+    const resp = await fetch("/api/oauth-client/delete", {method: "POST"});
+    const data = await resp.json();
+    if (data.error) {
+      alert("Error: " + data.error);
+    } else {
+      location.reload();
+    }
+  } catch (e) {
+    alert("Error: " + e.message);
+  }
+}
+
+async function loadOAuthClientInfo() {
+  const infoEl = document.getElementById("oauthClientInfo");
+  if (!infoEl) return;
+  try {
+    const resp = await fetch("/api/oauth-client/info");
+    const data = await resp.json();
+    if (data.configured) {
+      infoEl.innerHTML = `
+        <div style="background:#f8f9fa;border:1px solid #dadce0;border-radius:8px;padding:12px 16px;font-size:13px">
+          <div class="info-row"><strong>Client ID:</strong> ${data.client_id_masked}</div>
+        </div>`;
+    }
+  } catch (e) {}
+}
+
+async function testMcpTools() {
+  const resultEl = document.getElementById("mcpTestResult");
+  if (!resultEl) return;
+  resultEl.innerHTML = '<p style="font-size:13px;color:#5f6368;margin-top:12px">Running MCP tool tests against your Google Sheet... This may take 10-20 seconds.</p>';
+  try {
+    const resp = await fetch("/api/mcp-tools/test");
+    const data = await resp.json();
+    if (data.status === "error" && data.message) {
+      resultEl.innerHTML = `<div style="background:#fce8e6;border:1px solid #f5c6cb;border-radius:8px;padding:12px 16px;margin-top:12px;font-size:13px"><strong style="color:#c5221f">Test failed</strong><br>${data.message}</div>`;
+      return;
+    }
+    let html = '<div style="margin-top:12px;border:1px solid #dadce0;border-radius:8px;overflow:hidden">';
+    const stepLabels = {
+      open_spreadsheet: "Open Spreadsheet",
+      list_tabs: "List All Tabs",
+      read_first_rows: "Read First 2 Rows",
+      create_test_tab: "Create Test Tab",
+      write_sample_data: "Write Sample Data",
+      read_test_data: "Read Back Test Data",
+      delete_test_tab: "Delete Test Tab",
+      verify_cleanup: "Verify Cleanup",
+    };
+    for (const s of data.steps) {
+      const ok = s.status === "ok";
+      const bg = ok ? "#e6f4ea" : "#fce8e6";
+      const color = ok ? "#137333" : "#c5221f";
+      const icon = ok ? "\u2713" : "\u2717";
+      const label = stepLabels[s.step] || s.step;
+      let extra = '';
+      if (s.data) {
+        if (s.data.tabs) {
+          extra = '<div style="margin-top:6px;font-size:12px;color:#5f6368"><strong>Tabs:</strong> ' + s.data.tabs.map(t => typeof t === 'string' ? t : t.name).join(', ') + '</div>';
+        }
+        if (s.data.rows && s.data.rows.length > 0) {
+          extra += '<table style="margin-top:6px;border-collapse:collapse;font-size:11px;width:100%">';
+          for (const row of s.data.rows) {
+            extra += '<tr>' + row.map(c => `<td style="padding:3px 8px;border:1px solid #e0e0e0;background:white">${c}</td>`).join('') + '</tr>';
+          }
+          extra += '</table>';
+        }
+        if (s.data.sample_data) {
+          extra += '<div style="margin-top:4px;font-size:11px;color:#5f6368"><em>Sample: ' + s.data.sample_data.map(r => r[0]).join(', ') + '</em></div>';
+        }
+      }
+      html += `<div style="padding:10px 16px;background:${bg};border-bottom:1px solid #e0e0e0;font-size:13px">
+        <div style="display:flex;align-items:flex-start;gap:8px">
+          <span style="color:${color};font-weight:700;font-size:15px">${icon}</span>
+          <div style="flex:1"><strong style="color:${color}">${label}</strong><br><span style="color:#5f6368">${s.detail}</span>${extra}</div>
+        </div>
+      </div>`;
+    }
+    html += '</div>';
+    const summary = data.failed === 0
+      ? `<p style="font-size:13px;color:#137333;margin-top:8px;font-weight:600">All ${data.total} steps passed</p>`
+      : `<p style="font-size:13px;color:#c5221f;margin-top:8px;font-weight:600">${data.passed}/${data.total} steps passed, ${data.failed} failed</p>`;
+    resultEl.innerHTML = html + summary;
+  } catch (e) {
+    resultEl.innerHTML = '<p class="error-msg" style="margin-top:12px">Error: ' + e.message + '</p>';
+  }
 }
 
 function renderSheets() {
@@ -426,9 +915,12 @@ function renderSheets() {
     content.innerHTML = `
       <div class="info-row"><strong>Spreadsheet:</strong> ${SHEET_NAME}</div>
       <div class="info-row"><strong>ID:</strong> <span style="font-family:monospace;font-size:12px">${SHEET_ID}</span></div>
-      <div style="margin-top:12px">
+      <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn btn-primary" onclick="window.open('https://docs.google.com/spreadsheets/d/${SHEET_ID}', '_blank')">Open in Google Sheets</button>
+        <button class="btn btn-primary" style="background:#34a853" onclick="testMcpTools()">Test MCP Tools</button>
         <button class="btn btn-secondary" onclick="browseSheets()">Change Sheet</button>
       </div>
+      <div id="mcpTestResult"></div>
       <div id="sheetsList"></div>`;
   } else {
     badge.className = "status-badge status-disconnected";

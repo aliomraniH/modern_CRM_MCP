@@ -50,7 +50,8 @@ async def settings_page(request: Request):
 
     oauth_configured = oauth.has_oauth_client_config()
 
-    domain = os.environ.get("REPLIT_DOMAINS", os.environ.get("REPLIT_DEV_DOMAIN", "localhost:5000"))
+    domains_raw = os.environ.get("REPLIT_DOMAINS", os.environ.get("REPLIT_DEV_DOMAIN", "localhost:5000"))
+    domain = domains_raw.split(",")[0].strip() if domains_raw else "localhost:5000"
     mcp_url = f"https://{domain}/mcp"
     redirect_uri = oauth.get_redirect_uri()
 
@@ -113,6 +114,9 @@ async def auth_gmail_start(request: Request):
     auth_url, state = oauth.get_authorization_url()
     if not auth_url:
         return JSONResponse({"error": "OAuth client not configured. Save client credentials first."}, status_code=400)
+    accept = request.headers.get("accept", "")
+    if "application/json" in accept:
+        return JSONResponse({"auth_url": auth_url})
     return RedirectResponse(auth_url)
 
 
@@ -120,18 +124,43 @@ async def auth_callback(request: Request):
     code = request.query_params.get("code")
     error = request.query_params.get("error")
     state = request.query_params.get("state", "")
+    error_desc = request.query_params.get("error_description", "")
+
+    logger.info(f"OAuth callback received: code={'yes' if code else 'no'}, error={error or 'none'}, state={'yes' if state else 'no'}")
+    logger.info(f"OAuth callback URL: {request.url}")
+    logger.info(f"Expected redirect URI: {oauth.get_redirect_uri()}")
+
     if error:
-        return HTMLResponse(f"<html><body><h2>Authorization Failed</h2><p>{error}</p><a href='/'>Back to Settings</a></body></html>")
+        logger.error(f"OAuth authorization failed: {error} - {error_desc}")
+        return HTMLResponse(f"""<html><body style="font-family:sans-serif;padding:40px;max-width:600px;margin:0 auto">
+          <h2 style="color:#c5221f">Authorization Failed</h2>
+          <p><strong>Error:</strong> {error}</p>
+          <p>{error_desc}</p>
+          <p style="margin-top:20px;font-size:13px;color:#666">Make sure the redirect URI in Google Cloud Console matches:<br>
+          <code style="background:#f0f0f0;padding:4px 8px;border-radius:4px">{oauth.get_redirect_uri()}</code></p>
+          <a href="/" style="color:#1a73e8">Back to Settings</a></body></html>""")
     if not code:
-        return HTMLResponse("<html><body><h2>Missing authorization code</h2><a href='/'>Back to Settings</a></body></html>")
+        return HTMLResponse("""<html><body style="font-family:sans-serif;padding:40px;max-width:600px;margin:0 auto">
+          <h2>Missing authorization code</h2>
+          <a href="/" style="color:#1a73e8">Back to Settings</a></body></html>""")
     if not oauth.verify_oauth_state(state):
-        return HTMLResponse("<html><body><h2>Invalid state parameter</h2><p>This request may have been tampered with. Please try again.</p><a href='/'>Back to Settings</a></body></html>")
+        logger.warning("OAuth state verification failed")
+        return HTMLResponse("""<html><body style="font-family:sans-serif;padding:40px;max-width:600px;margin:0 auto">
+          <h2>Invalid state parameter</h2>
+          <p>This request may have been tampered with or the session expired. Please try again.</p>
+          <a href="/" style="color:#1a73e8">Back to Settings</a></body></html>""")
     try:
         oauth.exchange_code_for_tokens(code)
+        logger.info("OAuth token exchange successful - Gmail connected")
         return RedirectResponse("/?gmail=connected")
     except Exception as e:
-        logger.exception("OAuth callback error")
-        return HTMLResponse(f"<html><body><h2>Error</h2><p>{e}</p><a href='/'>Back to Settings</a></body></html>")
+        logger.exception(f"OAuth callback error during token exchange: {e}")
+        return HTMLResponse(f"""<html><body style="font-family:sans-serif;padding:40px;max-width:600px;margin:0 auto">
+          <h2 style="color:#c5221f">Error During Authorization</h2>
+          <p>{e}</p>
+          <p style="margin-top:20px;font-size:13px;color:#666">Expected redirect URI:<br>
+          <code style="background:#f0f0f0;padding:4px 8px;border-radius:4px">{oauth.get_redirect_uri()}</code></p>
+          <a href="/" style="color:#1a73e8">Back to Settings</a></body></html>""")
 
 
 async def api_gmail_disconnect(request: Request):
@@ -139,6 +168,269 @@ async def api_gmail_disconnect(request: Request):
     from services.gmail_client import reset_gmail_oauth_service
     reset_gmail_oauth_service()
     return JSONResponse({"status": "disconnected"})
+
+
+async def api_delete_oauth_client(request: Request):
+    try:
+        settings_store.clear_gmail_oauth_tokens()
+        from services.gmail_client import reset_gmail_oauth_service
+        reset_gmail_oauth_service()
+        oauth.clear_oauth_client_config()
+        return JSONResponse({"status": "deleted"})
+    except Exception as e:
+        logger.exception("Error deleting OAuth client config")
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+async def api_oauth_client_info(request: Request):
+    summary = oauth.get_oauth_client_summary()
+    if summary:
+        return JSONResponse({"configured": True, **summary})
+    return JSONResponse({"configured": False})
+
+
+async def api_test_gmail(request: Request):
+    try:
+        from web.oauth import get_gmail_credentials
+        creds = get_gmail_credentials()
+        if not creds:
+            return JSONResponse({"status": "error", "message": "No Gmail OAuth tokens found. Please connect Gmail first."})
+        from googleapiclient.discovery import build
+        service = build("gmail", "v1", credentials=creds)
+        profile = service.users().getProfile(userId="me").execute()
+        email = profile.get("emailAddress", "unknown")
+        total_messages = profile.get("messagesTotal", 0)
+        return JSONResponse({
+            "status": "success",
+            "email": email,
+            "messages_total": total_messages,
+            "message": f"Gmail connected successfully as {email} ({total_messages} messages in mailbox)"
+        })
+    except Exception as e:
+        logger.exception("Gmail connectivity test failed")
+        return JSONResponse({"status": "error", "message": str(e)})
+
+
+async def api_test_service_account(request: Request):
+    try:
+        import time
+        from services.health_check import check_service_account, check_google_sheets, check_google_docs
+        from config import get_spreadsheet_id
+        results = []
+        sa_result = check_service_account()
+        results.append(sa_result.to_dict())
+        if not sa_result.ok:
+            return JSONResponse({"status": "error", "services": results, "passed": 0, "failed": 1, "total": 1})
+
+        start = time.monotonic()
+        try:
+            from services.google_auth import get_sheets_credentials
+            from googleapiclient.discovery import build
+            creds = get_sheets_credentials()
+            drive = build("drive", "v3", credentials=creds)
+            resp = drive.files().list(
+                q="mimeType='application/vnd.google-apps.spreadsheet'",
+                spaces="drive",
+                fields="files(id, name)",
+                pageSize=100,
+            ).execute()
+            files = resp.get("files", [])
+            about = drive.about().get(fields="user").execute()
+            email = about.get("user", {}).get("emailAddress", "unknown")
+            results.append({
+                "service": "google_drive",
+                "status": "ok",
+                "detail": f"Authenticated as {email}",
+                "duration_ms": round((time.monotonic() - start) * 1000, 2),
+            })
+            results.append({
+                "service": "google_sheets_access",
+                "status": "ok",
+                "detail": f"{len(files)} spreadsheet(s) accessible",
+                "files": [{"id": f["id"], "name": f["name"]} for f in files[:10]],
+                "duration_ms": 0,
+            })
+        except Exception as e:
+            results.append({
+                "service": "google_drive",
+                "status": "error",
+                "error": f"Drive API error: {e}. Ensure Google Drive API is enabled.",
+                "duration_ms": round((time.monotonic() - start) * 1000, 2),
+            })
+
+        try:
+            sid = get_spreadsheet_id()
+            sheets_result = check_google_sheets()
+            results.append(sheets_result.to_dict())
+        except EnvironmentError:
+            results.append({"service": "google_sheets_crm", "status": "skipped", "detail": "No CRM spreadsheet selected yet", "duration_ms": 0})
+
+        start2 = time.monotonic()
+        try:
+            docs_result = check_google_docs()
+            results.append(docs_result.to_dict())
+        except Exception as e:
+            results.append({"service": "google_docs", "status": "error", "error": str(e), "duration_ms": round((time.monotonic() - start2) * 1000, 2)})
+
+        passed = sum(1 for r in results if r["status"] in ("ok", "skipped"))
+        failed = sum(1 for r in results if r["status"] == "error")
+        return JSONResponse({
+            "status": "success" if failed == 0 else ("partial" if passed > 0 else "error"),
+            "services": results,
+            "passed": passed,
+            "failed": failed,
+            "total": len(results),
+        })
+    except Exception as e:
+        logger.exception("Service account test failed")
+        return JSONResponse({"status": "error", "message": str(e)})
+
+
+async def api_test_mcp_tools(request: Request):
+    import time
+    steps = []
+
+    def step(name, status, detail, data=None):
+        entry = {"step": name, "status": status, "detail": detail}
+        if data is not None:
+            entry["data"] = data
+        steps.append(entry)
+
+    try:
+        import services.sheets_client as sc
+        from services.sheets_client import list_tabs, read_range, create_tab, delete_tab, append_rows
+        sc._spreadsheet = None
+        ss = sc._get_spreadsheet()
+        step("open_spreadsheet", "ok", f"Opened spreadsheet: {ss.title}")
+    except Exception as e:
+        import traceback
+        step("open_spreadsheet", "error", f"Cannot open spreadsheet: {type(e).__name__}: {e}")
+        return JSONResponse({"steps": steps, "status": "error"})
+
+    try:
+        tabs = list_tabs()
+        tab_names = [t["name"] for t in tabs]
+        step("list_tabs", "ok", f"{len(tabs)} tab(s) found", {"tabs": tabs})
+    except Exception as e:
+        step("list_tabs", "error", f"Failed to list tabs: {e}")
+        return JSONResponse({"steps": steps, "status": "error"})
+
+    try:
+        first_tab = tab_names[0] if tab_names else "Sheet1"
+        from services.sheets_client import _get_worksheet, _rate_limiter
+        ws = _get_worksheet(first_tab)
+        _rate_limiter.wait()
+        all_vals = ws.get_all_values()
+        preview = all_vals[:2] if len(all_vals) >= 2 else all_vals
+        step("read_first_rows", "ok", f"Read {len(all_vals)} row(s) from '{first_tab}', showing first {len(preview)}", {"rows": preview, "total_rows": len(all_vals), "sheet_name": first_tab})
+    except Exception as e:
+        step("read_first_rows", "error", f"Failed to read sheet data: {e}")
+
+    test_tab_name = "_MCP_Test_Tab"
+    try:
+        new_tab = create_tab(test_tab_name, rows=10, cols=5, headers=["Name", "Email", "Company", "Role", "Status"])
+        step("create_test_tab", "ok", f"Created test tab '{test_tab_name}'", {"tab": new_tab})
+    except Exception as e:
+        step("create_test_tab", "error", f"Failed to create test tab: {e}")
+        return JSONResponse({"steps": steps, "status": "partial"})
+
+    try:
+        sample_data = [
+            ["Alice Johnson", "alice@example.com", "Acme Corp", "Engineer", "Active"],
+            ["Bob Smith", "bob@example.com", "Beta Inc", "Manager", "Lead"],
+            ["Carol Davis", "carol@example.com", "Gamma LLC", "Designer", "Active"],
+        ]
+        result = append_rows(sample_data, sheet_name=test_tab_name)
+        step("write_sample_data", "ok", f"Wrote {len(sample_data)} rows of sample data", {"write_result": result, "sample_data": sample_data})
+    except Exception as e:
+        step("write_sample_data", "error", f"Failed to write sample data: {e}")
+
+    try:
+        from services.sheets_client import read_sheet_all
+        test_data = read_sheet_all(sheet_name=test_tab_name)
+        step("read_test_data", "ok", f"Read back {len(test_data)} row(s) from test tab", {"rows": test_data})
+    except Exception as e:
+        step("read_test_data", "error", f"Failed to read test data: {e}")
+
+    try:
+        delete_tab(test_tab_name)
+        step("delete_test_tab", "ok", f"Deleted test tab '{test_tab_name}'")
+    except Exception as e:
+        step("delete_test_tab", "error", f"Failed to delete test tab: {e}")
+
+    try:
+        final_tabs = list_tabs()
+        final_tab_names = [t["name"] for t in final_tabs]
+        cleaned = test_tab_name not in final_tab_names
+        step("verify_cleanup", "ok" if cleaned else "error",
+             f"Cleanup verified - test tab removed" if cleaned else f"Test tab still exists!",
+             {"tabs": final_tab_names})
+    except Exception as e:
+        step("verify_cleanup", "error", f"Failed to verify cleanup: {e}")
+
+    passed = sum(1 for s in steps if s["status"] == "ok")
+    failed = sum(1 for s in steps if s["status"] == "error")
+    return JSONResponse({
+        "steps": steps,
+        "status": "success" if failed == 0 else "partial",
+        "passed": passed,
+        "failed": failed,
+        "total": len(steps),
+    })
+
+
+async def api_upload_service_account(request: Request):
+    try:
+        body = await request.json()
+        sa_json = body.get("service_account")
+        if not sa_json or not isinstance(sa_json, dict):
+            return JSONResponse({"error": "Missing service account JSON data"}, status_code=400)
+        required_fields = ["type", "project_id", "client_email", "private_key"]
+        missing = [f for f in required_fields if f not in sa_json]
+        if missing:
+            return JSONResponse({"error": f"Invalid service account JSON. Missing fields: {', '.join(missing)}"}, status_code=400)
+        if sa_json.get("type") != "service_account":
+            return JSONResponse({"error": "Invalid JSON: 'type' field must be 'service_account'"}, status_code=400)
+        settings_store.save_service_account_to_db(sa_json)
+        from services.google_auth import reset_credentials_cache
+        reset_credentials_cache()
+        return JSONResponse({
+            "status": "saved",
+            "email": sa_json.get("client_email", ""),
+            "project_id": sa_json.get("project_id", ""),
+        })
+    except Exception as e:
+        logger.exception("Error saving service account")
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+async def api_service_account_info(request: Request):
+    sa_info = _get_service_account_info()
+    if sa_info:
+        if os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON"):
+            source = "env"
+        elif settings_store.get_service_account_from_db():
+            source = "database"
+        else:
+            source = "file"
+        return JSONResponse({
+            "configured": True,
+            "email": sa_info.get("client_email", ""),
+            "project_id": sa_info.get("project_id", ""),
+            "source": source,
+        })
+    return JSONResponse({"configured": False})
+
+
+async def api_delete_service_account(request: Request):
+    try:
+        settings_store.delete_service_account_from_db()
+        from services.google_auth import reset_credentials_cache
+        reset_credentials_cache()
+        return JSONResponse({"status": "deleted"})
+    except Exception as e:
+        logger.exception("Error deleting service account")
+        return JSONResponse({"error": str(e)}, status_code=500)
 
 
 async def api_list_sheets(request: Request):

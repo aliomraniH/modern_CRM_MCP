@@ -23,6 +23,14 @@ def get_service_account_info() -> dict:
         except json.JSONDecodeError as e:
             raise EnvironmentError(f"GOOGLE_SERVICE_ACCOUNT_JSON is not valid JSON: {e}")
 
+    try:
+        from web.settings_store import get_service_account_from_db
+        db_sa = get_service_account_from_db()
+        if db_sa:
+            return db_sa
+    except ImportError:
+        pass
+
     sa_file = os.path.join(os.path.dirname(__file__), "data", "service_account.json")
     if os.path.exists(sa_file):
         try:

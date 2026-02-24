@@ -77,6 +77,14 @@ from web.routes import (
     auth_gmail_start,
     auth_callback,
     api_gmail_disconnect,
+    api_delete_oauth_client,
+    api_oauth_client_info,
+    api_test_gmail,
+    api_test_service_account,
+    api_test_mcp_tools,
+    api_upload_service_account,
+    api_service_account_info,
+    api_delete_service_account,
     api_list_sheets,
     api_select_sheet,
     api_sheet_tabs,
@@ -85,22 +93,47 @@ from web.routes import (
 routes = [
     Route("/", settings_page, methods=["GET"]),
     Route("/api/status", api_status, methods=["GET"]),
+    Route("/api/service-account/test", api_test_service_account, methods=["GET"]),
+    Route("/api/mcp-tools/test", api_test_mcp_tools, methods=["GET"]),
+    Route("/api/service-account", api_upload_service_account, methods=["POST"]),
+    Route("/api/service-account/info", api_service_account_info, methods=["GET"]),
+    Route("/api/service-account/delete", api_delete_service_account, methods=["POST"]),
     Route("/api/oauth-client", api_save_oauth_client, methods=["POST"]),
+    Route("/api/oauth-client/delete", api_delete_oauth_client, methods=["POST"]),
+    Route("/api/oauth-client/info", api_oauth_client_info, methods=["GET"]),
     Route("/auth/gmail", auth_gmail_start, methods=["GET"]),
     Route("/auth/callback", auth_callback, methods=["GET"]),
     Route("/api/gmail-disconnect", api_gmail_disconnect, methods=["POST"]),
+    Route("/api/gmail-test", api_test_gmail, methods=["GET"]),
     Route("/api/sheets", api_list_sheets, methods=["GET"]),
     Route("/api/select-sheet", api_select_sheet, methods=["POST"]),
     Route("/api/sheet-tabs", api_sheet_tabs, methods=["GET"]),
 ]
 
-mcp_app = mcp.streamable_http_app()
+from contextlib import asynccontextmanager
+from mcp.server.fastmcp.server import StreamableHTTPASGIApp
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+
+if mcp._session_manager is None:
+    mcp._session_manager = StreamableHTTPSessionManager(
+        app=mcp._mcp_server,
+        event_store=mcp._event_store,
+        json_response=mcp.settings.json_response,
+        stateless=mcp.settings.stateless_http,
+    )
+mcp_handler = StreamableHTTPASGIApp(mcp._session_manager)
+
+@asynccontextmanager
+async def lifespan(app):
+    async with mcp.session_manager.run():
+        yield
 
 app = Starlette(
     routes=[
         *routes,
-        Mount("/mcp", app=mcp_app),
+        Route("/mcp", mcp_handler),
     ],
+    lifespan=lifespan,
 )
 
 
