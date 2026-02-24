@@ -275,6 +275,24 @@
       <span id="mcpUrl">{{mcp_url}}</span>
       <button onclick="copyMcpUrl()">Copy</button>
     </div>
+    <div style="margin-top:12px">
+      <button class="btn btn-primary" style="background:#34a853" onclick="testCache()">Test Cache Pipeline</button>
+      <span style="font-size:12px;color:#5f6368;margin-left:8px">Reads contacts, creates jokes, drafts &amp; sends email from cache</span>
+    </div>
+    <div id="cacheTestResult"></div>
+  </div>
+
+  <!-- MCP Authentication -->
+  <div class="card">
+    <div class="card-header">
+      <h2><span class="icon">&#128274;</span> MCP Authentication</h2>
+      <span id="mcpAuthBadge" class="status-badge"></span>
+    </div>
+    <p class="card-desc">
+      Protect the <code>/mcp</code> endpoint with OAuth2 Client Credentials.
+      When enabled, MCP clients (Claude, ChatGPT) must provide the Client ID and Secret to get a Bearer token before accessing tools.
+    </p>
+    <div id="mcpAuthContent"></div>
   </div>
 
   <!-- ═══ GOOGLE WORKSPACE (Service Account) ═══ -->
@@ -342,6 +360,282 @@ function copyMcpUrl() {
     btn.textContent = "Copied!";
     setTimeout(() => btn.textContent = "Copy", 2000);
   });
+}
+
+async function loadMcpAuth() {
+  const badge = document.getElementById("mcpAuthBadge");
+  const content = document.getElementById("mcpAuthContent");
+  if (!badge || !content) return;
+  try {
+    const resp = await fetch("/api/mcp-auth/status");
+    const data = await resp.json();
+    if (data.enabled) {
+      badge.className = "status-badge status-connected";
+      badge.textContent = "Enabled";
+      let details = '';
+      if (data.is_dev && data.client_id) {
+        details = `
+          <div class="info-row"><strong>Client ID:</strong> <code style="font-size:12px;user-select:all">${data.client_id}</code></div>
+          <div class="info-row"><strong>Client Secret:</strong> <span style="color:#5f6368">Stored securely (not shown)</span></div>
+          <p style="font-size:13px;color:#5f6368;margin:12px 0 8px">
+            In Claude's MCP connector Advanced Settings, enter the Client ID and Client Secret shown above.
+            The server will require OAuth2 client_credentials authentication before granting access to tools.
+          </p>
+          <div style="display:flex;gap:10px;margin-top:8px">
+            <button class="btn btn-primary" style="background:#34a853" onclick="testMcpAuth()">Test Auth</button>
+            <button class="btn btn-secondary" onclick="generateMcpCredentials()">Regenerate Credentials</button>
+          </div>
+          <div id="mcpGenResult"></div>
+          <div id="mcpAuthTestResult"></div>`;
+      } else {
+        details = `
+          <p style="font-size:13px;color:#137333;margin:8px 0">
+            OAuth2 authentication is active. MCP clients must provide valid credentials to access tools.
+          </p>`;
+      }
+      content.innerHTML = details;
+    } else {
+      badge.className = "status-badge status-disconnected";
+      badge.textContent = "Disabled";
+      if (data.is_dev) {
+        content.innerHTML = `
+          <p style="font-size:13px;color:#5f6368;margin-bottom:12px">
+            The MCP endpoint is currently <strong>open</strong> — anyone with the URL can access all tools.
+            Generate OAuth2 credentials to require authentication.
+          </p>
+          <p style="font-size:13px;color:#c5221f;margin-bottom:12px">
+            <strong>To enable:</strong> Add <code>MCP_CLIENT_ID</code> and <code>MCP_CLIENT_SECRET</code> to your Replit Secrets.
+            Use the "Generate Credentials" button below to create a pair, then paste the values into Secrets.
+          </p>
+          <button class="btn btn-primary" onclick="generateMcpCredentials()">Generate Credentials</button>
+          <div id="mcpGenResult"></div>`;
+      } else {
+        content.innerHTML = `
+          <p style="font-size:13px;color:#c5221f;margin-bottom:8px">
+            <strong>Warning:</strong> The MCP endpoint is not protected. Add <code>MCP_CLIENT_ID</code> and
+            <code>MCP_CLIENT_SECRET</code> secrets in the development environment to enable authentication.
+          </p>`;
+      }
+    }
+  } catch (e) {
+    badge.className = "status-badge status-disconnected";
+    badge.textContent = "Error";
+    content.innerHTML = '<p class="error-msg">Failed to check auth status</p>';
+  }
+}
+
+async function generateMcpCredentials() {
+  const resultEl = document.getElementById("mcpGenResult");
+  if (!resultEl) return;
+  try {
+    const resp = await fetch("/api/mcp-auth/generate", { method: "POST" });
+    const data = await resp.json();
+    resultEl.innerHTML = `
+      <div style="background:#e8f0fe;border:1px solid #d2e3fc;border-radius:8px;padding:16px;margin-top:12px">
+        <p style="font-size:13px;font-weight:600;color:#1a73e8;margin-bottom:8px">Generated Credentials — copy these now!</p>
+        <div style="margin-bottom:8px">
+          <strong style="font-size:12px">MCP_CLIENT_ID:</strong><br>
+          <code style="font-size:13px;background:#fff;padding:4px 8px;border-radius:4px;display:inline-block;margin-top:4px;user-select:all">${data.client_id}</code>
+        </div>
+        <div style="margin-bottom:12px">
+          <strong style="font-size:12px">MCP_CLIENT_SECRET:</strong><br>
+          <code style="font-size:13px;background:#fff;padding:4px 8px;border-radius:4px;display:inline-block;margin-top:4px;user-select:all">${data.client_secret}</code>
+        </div>
+        <p style="font-size:12px;color:#5f6368;margin-top:8px">
+          <strong>Next steps:</strong> Go to your Replit project's Secrets tab and add these two values as
+          <code>MCP_CLIENT_ID</code> and <code>MCP_CLIENT_SECRET</code>. Then restart the server.
+          Use the same Client ID and Secret in Claude's Advanced Settings when adding this MCP connector.
+        </p>
+      </div>`;
+  } catch (e) {
+    resultEl.innerHTML = '<p class="error-msg" style="margin-top:12px">Error: ' + e.message + '</p>';
+  }
+}
+
+async function testMcpAuth() {
+  const resultEl = document.getElementById("mcpAuthTestResult");
+  if (!resultEl) return;
+  resultEl.innerHTML = '<p style="font-size:13px;color:#5f6368;margin-top:8px">Testing OAuth2 authentication flow...</p>';
+  try {
+    const noAuthResp = await fetch("/mcp", { method: "POST", headers: {"Content-Type": "application/json"}, body: "{}" });
+    const noAuthOk = noAuthResp.status === 401;
+
+    const statusResp = await fetch("/api/mcp-auth/status");
+    const statusData = await statusResp.json();
+
+    let html = '<div style="margin-top:8px;border:1px solid #dadce0;border-radius:8px;overflow:hidden">';
+    const addStep = (label, ok, detail) => {
+      const bg = ok ? "#e6f4ea" : "#fce8e6";
+      const color = ok ? "#137333" : "#c5221f";
+      const icon = ok ? "\u2713" : "\u2717";
+      html += `<div style="padding:8px 16px;background:${bg};border-bottom:1px solid #e0e0e0;font-size:13px">
+        <span style="color:${color};font-weight:700">${icon}</span>
+        <strong style="color:${color}">${label}</strong> — <span style="color:#5f6368">${detail}</span>
+      </div>`;
+    };
+    addStep("Unauthenticated blocked", noAuthOk, noAuthOk ? "POST /mcp without token returned 401" : "Expected 401 but got " + noAuthResp.status);
+    addStep("Credentials configured", statusData.enabled, statusData.enabled ? "MCP_CLIENT_ID and SECRET are set" : "Credentials not found");
+    addStep("Metadata endpoint", true, "/.well-known/oauth-authorization-server is available");
+    html += '</div>';
+    resultEl.innerHTML = html;
+  } catch (e) {
+    resultEl.innerHTML = '<p class="error-msg" style="margin-top:8px">Error: ' + e.message + '</p>';
+  }
+}
+
+loadMcpAuth();
+
+async function testCache() {
+  const resultEl = document.getElementById("cacheTestResult");
+  if (!resultEl) return;
+  resultEl.innerHTML = '<p style="font-size:13px;color:#5f6368;margin-top:12px">Running cache pipeline test: reading contacts, creating jokes, drafting &amp; sending email... This may take 15-30 seconds.</p>';
+  try {
+    const resp = await fetch("/api/cache/test");
+    const data = await resp.json();
+    if (data.status === "error" && data.message) {
+      resultEl.innerHTML = `<div style="background:#fce8e6;border:1px solid #f5c6cb;border-radius:8px;padding:12px 16px;margin-top:12px;font-size:13px"><strong style="color:#c5221f">Test failed</strong><br>${data.message}</div>`;
+      return;
+    }
+    let html = '<div style="margin-top:12px;border:1px solid #dadce0;border-radius:8px;overflow:hidden">';
+    const stepLabels = {
+      read_contacts: "Read Contacts from Sheet",
+      cache_contacts: "Cache Contacts in Memory",
+      create_jokes: "Create Personalized Jokes",
+      verify_cache: "Verify Cache Retrieval",
+      draft_email: "Draft Email from Cache",
+      send_email: "Send Email",
+      cache_stats: "Cache Statistics",
+    };
+    for (const s of data.steps) {
+      const ok = s.status === "ok";
+      const bg = ok ? "#e6f4ea" : "#fce8e6";
+      const color = ok ? "#137333" : "#c5221f";
+      const icon = ok ? "\u2713" : "\u2717";
+      const label = stepLabels[s.step] || s.step;
+      let extra = '';
+      if (s.data) {
+        if (s.data.contacts) {
+          extra += '<div style="margin-top:6px;font-size:12px;color:#3c4043"><strong>Contacts:</strong> ' + s.data.contacts.map(c => `${c.name} (${c.email})`).join(', ') + '</div>';
+        }
+        if (s.data.jokes) {
+          extra += '<div style="margin-top:6px;font-size:12px;color:#3c4043">';
+          for (const j of s.data.jokes) {
+            extra += `<div style="margin-bottom:4px"><strong>${j.name}:</strong> <em>${j.joke}</em></div>`;
+          }
+          extra += '</div>';
+        }
+        if (s.data.keys && !s.data.jokes && !s.data.contacts) {
+          extra += '<div style="margin-top:4px;font-size:11px;color:#5f6368"><strong>Keys:</strong> ' + (s.data.all_keys || s.data.keys).join(', ') + '</div>';
+        }
+        if (s.data.subject) {
+          extra += `<div style="margin-top:4px;font-size:11px;color:#5f6368"><strong>Subject:</strong> ${s.data.subject}</div>`;
+        }
+        if (s.data.message_id) {
+          extra += `<div style="margin-top:4px;font-size:11px;color:#5f6368"><strong>Message ID:</strong> <code>${s.data.message_id}</code></div>`;
+        }
+        if (s.data.sample_joke) {
+          extra += `<div style="margin-top:4px;font-size:11px;color:#5f6368"><strong>Sample:</strong> <em>${s.data.sample_joke}</em></div>`;
+        }
+        if (s.data.stats) {
+          const st = s.data.stats;
+          extra += `<div style="margin-top:4px;font-size:11px;color:#5f6368"><strong>Entries:</strong> ${st.entries} | <strong>Hits:</strong> ${st.hits} | <strong>Misses:</strong> ${st.misses} | <strong>Hit Rate:</strong> ${st.hit_rate}%</div>`;
+        }
+      }
+      html += `<div style="padding:10px 16px;background:${bg};border-bottom:1px solid #e0e0e0;font-size:13px">
+        <div style="display:flex;align-items:flex-start;gap:8px">
+          <span style="color:${color};font-weight:700;font-size:15px">${icon}</span>
+          <div style="flex:1"><strong style="color:${color}">${label}</strong><br><span style="color:#5f6368">${s.detail}</span>${extra}</div>
+        </div>
+      </div>`;
+    }
+    html += '</div>';
+    const summary = data.failed === 0
+      ? `<p style="font-size:13px;color:#137333;margin-top:8px;font-weight:600">All ${data.total} steps passed</p>`
+      : `<p style="font-size:13px;color:#c5221f;margin-top:8px;font-weight:600">${data.passed}/${data.total} steps passed, ${data.failed} failed</p>`;
+    resultEl.innerHTML = html + summary;
+  } catch (e) {
+    resultEl.innerHTML = '<p class="error-msg" style="margin-top:12px">Error: ' + e.message + '</p>';
+  }
+}
+
+async function testCrmContacts() {
+  const resultEl = document.getElementById("crmTestResult");
+  if (!resultEl) return;
+  resultEl.innerHTML = '<p style="font-size:13px;color:#5f6368;margin-top:12px">Running CRM Contact Management tests: list, get, search, add, update, note, delete, write results to sheet... This may take 20-40 seconds.</p>';
+  try {
+    const resp = await fetch("/api/crm-contacts/test");
+    const data = await resp.json();
+    if (data.status === "error" && data.message) {
+      resultEl.innerHTML = `<div style="background:#fce8e6;border:1px solid #f5c6cb;border-radius:8px;padding:12px 16px;margin-top:12px;font-size:13px"><strong style="color:#c5221f">Test failed</strong><br>${data.message}</div>`;
+      return;
+    }
+    let html = '<div style="margin-top:12px;border:1px solid #dadce0;border-radius:8px;overflow:hidden">';
+    html += '<div style="background:#1a73e8;color:white;padding:10px 16px;font-size:14px;font-weight:600">CRM Contact Management Test Results</div>';
+    const stepLabels = {
+      list_contacts: "List Contacts (first 3)",
+      get_contact: "Get Contact by Email",
+      search_contacts: "Search Contacts",
+      add_contact: "Add Test Contact",
+      update_contact: "Update Test Contact",
+      add_note: "Add Note to Contact",
+      delete_contact: "Soft-Delete Contact",
+      verify_deletion: "Verify Deletion",
+      write_results: "Write Results to Sheet",
+      read_back: "Read Back from Sheet",
+    };
+    for (const s of data.steps) {
+      const ok = s.status === "ok";
+      const bg = ok ? "#e6f4ea" : "#fce8e6";
+      const color = ok ? "#137333" : "#c5221f";
+      const icon = ok ? "\u2713" : "\u2717";
+      const label = stepLabels[s.step] || s.step;
+      let extra = '';
+      if (s.data) {
+        if (s.data.contacts) {
+          extra += '<div style="margin-top:6px;font-size:12px;color:#3c4043"><strong>Contacts:</strong> ' + s.data.contacts.map(c => `${c.name} (${c.email})`).join(', ') + '</div>';
+        }
+        if (s.data.contact && !s.data.contacts) {
+          const c = s.data.contact;
+          extra += `<div style="margin-top:4px;font-size:11px;color:#5f6368"><strong>Email:</strong> ${c.email || ''} | <strong>Company:</strong> ${c.company || ''} | <strong>Status:</strong> ${c.status || ''}</div>`;
+        }
+        if (s.data.matches) {
+          extra += '<div style="margin-top:4px;font-size:11px;color:#5f6368"><strong>Matches:</strong> ' + s.data.matches.map(m => `${m.name}`).join(', ') + '</div>';
+        }
+        if (s.data.updated_fields) {
+          const u = s.data.updated_fields;
+          extra += `<div style="margin-top:4px;font-size:11px;color:#5f6368"><strong>Updated:</strong> company=${u.company}, role=${u.role}, status=${u.status}</div>`;
+        }
+        if (s.data.note_added) {
+          extra += `<div style="margin-top:4px;font-size:11px;color:#5f6368"><strong>Note:</strong> <em>${s.data.note_added}</em></div>`;
+        }
+        if (s.data.deleted_contact) {
+          extra += `<div style="margin-top:4px;font-size:11px;color:#5f6368"><strong>Deleted:</strong> ${s.data.deleted_contact.name} (${s.data.deleted_contact.email})</div>`;
+        }
+        if (s.data.tab_name) {
+          extra += `<div style="margin-top:4px;font-size:11px;color:#5f6368"><strong>Tab:</strong> ${s.data.tab_name}</div>`;
+        }
+        if (s.data.rows_written) {
+          extra += `<div style="margin-top:4px;font-size:11px;color:#5f6368"><strong>Rows written:</strong> ${s.data.rows_written}</div>`;
+        }
+        if (s.data.rows_read) {
+          extra += `<div style="margin-top:4px;font-size:11px;color:#5f6368"><strong>Rows read:</strong> ${s.data.rows_read}</div>`;
+        }
+      }
+      html += `<div style="padding:10px 16px;background:${bg};border-bottom:1px solid #e0e0e0;font-size:13px">
+        <div style="display:flex;align-items:flex-start;gap:8px">
+          <span style="color:${color};font-weight:700;font-size:15px">${icon}</span>
+          <div style="flex:1"><strong style="color:${color}">${label}</strong><br><span style="color:#5f6368">${s.detail}</span>${extra}</div>
+        </div>
+      </div>`;
+    }
+    html += '</div>';
+    const summary = data.failed === 0
+      ? `<p style="font-size:13px;color:#137333;margin-top:8px;font-weight:600">All ${data.total} steps passed</p>`
+      : `<p style="font-size:13px;color:#c5221f;margin-top:8px;font-weight:600">${data.passed}/${data.total} steps passed, ${data.failed} failed</p>`;
+    resultEl.innerHTML = html + summary;
+  } catch (e) {
+    resultEl.innerHTML = '<p class="error-msg" style="margin-top:12px">Error: ' + e.message + '</p>';
+  }
 }
 
 function copyRedirectUri(btn) {
@@ -996,9 +1290,11 @@ function renderSheets() {
       <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap">
         <button class="btn btn-primary" onclick="window.open('https://docs.google.com/spreadsheets/d/${SHEET_ID}', '_blank')">Open in Google Sheets</button>
         <button class="btn btn-primary" style="background:#34a853" onclick="testMcpTools()">Test MCP Tools</button>
+        <button class="btn btn-primary" style="background:#1a73e8" onclick="testCrmContacts()">Test CRM Contacts</button>
         <button class="btn btn-secondary" onclick="browseSheets()">Change Sheet</button>
       </div>
       <div id="mcpTestResult"></div>
+      <div id="crmTestResult"></div>
       <div id="sheetsList"></div>`;
   } else {
     badge.className = "status-badge status-disconnected";

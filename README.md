@@ -6,22 +6,24 @@ A Python MCP (Model Context Protocol) server that acts as a lightweight CRM by i
 
 ## Features
 
-- **25 MCP tools** for full CRM + workspace workflow
+- **30 MCP tools** for full CRM + workspace workflow
 - **Google Sheets**: CRM contacts + generic read/write/append on any range, tab management, and new spreadsheet creation
-- **Gmail integration** for sending, searching, reading emails, replying, and drafting
+- **Gmail integration** via OAuth2 for sending, searching, reading emails, replying, and drafting (with SMTP and domain-wide delegation fallbacks)
 - **Google Docs**: Create new documents, append text, read document content
-- **Dual auth paths**: Google Workspace domain-wide delegation (Path A) or SMTP fallback for personal Gmail (Path B)
+- **Agent Cache**: Thread-safe in-memory cache with TTL expiration, LRU eviction, namespace support, and bulk operations for fast batch processing
+- **OAuth2 MCP endpoint protection**: Secure the `/mcp` endpoint with Client Credentials or Authorization Code + PKCE flow — compatible with Claude's Advanced Settings
+- **Settings dashboard**: Web-based UI for credential management, OAuth2 authorization, Google Sheets selection, and comprehensive testing
 - **Streamable HTTP transport** for remote hosting on Replit
 - **Full audit logging**: Every tool call is tracked through 5 stages (received, API call, Google validated, result delivered, delivery confirmed)
-- **Connectivity testing**: Startup health checks + on-demand `system_health_check` tool validates all services before accepting commands
+- **Comprehensive test suite**: One-click tests for Service Account, MCP Tools, Gmail Send & Reply, Cache Pipeline, and CRM Contact Management — each writes results to a dedicated Google Sheet tab
 - **Rate limiting & caching** to stay within Google API quotas
-- **Pydantic validation** on all tool inputs
+- **PostgreSQL-backed credentials**: All service account keys, OAuth tokens, and settings stored securely in the database — never in code or files
 
 ---
 
-## MCP Tools (25 total)
+## MCP Tools (30 total)
 
-### CRM Contact Management (7 tools)
+### CRM Contact Management (8 tools)
 
 | Tool | Description | R/W |
 |------|-------------|-----|
@@ -32,6 +34,7 @@ A Python MCP (Model Context Protocol) server that acts as a lightweight CRM by i
 | `crm_delete_contact` | Soft-delete a contact (moves to "Deleted" sheet) | Destructive |
 | `crm_search_contacts` | Full-text search across all contact fields | Read |
 | `crm_add_note` | Append a timestamped note to a contact | Write |
+| `crm_get_contact_with_emails` | Get contact profile + recent email history | Read |
 
 ### Google Sheets Operations (7 tools)
 
@@ -54,7 +57,7 @@ A Python MCP (Model Context Protocol) server that acts as a lightweight CRM by i
 | `docs_append_text` | Append text to an existing Google Doc | Write |
 | `docs_read_document` | Read the full text of a Google Doc | Read |
 
-### Email Communication (5 tools)
+### Email Communication (7 tools)
 
 | Tool | Description | R/W |
 |------|-------------|-----|
@@ -63,13 +66,18 @@ A Python MCP (Model Context Protocol) server that acts as a lightweight CRM by i
 | `gmail_get_email` | Get full email content by message ID | Read |
 | `gmail_send_reply` | Reply to an existing email thread | Write |
 | `gmail_draft_email` | Create a draft email without sending | Write |
+| `crm_log_email_to_contact` | Log an email interaction on a contact's record | Write |
+| `crm_get_contact_with_emails` | Get contact profile + recent email history | Read |
 
-### CRM Workflow (2 tools)
+### Agent Cache (5 tools)
 
 | Tool | Description | R/W |
 |------|-------------|-----|
-| `crm_log_email_to_contact` | Log an email interaction on a contact's record | Write |
-| `crm_get_contact_with_emails` | Get contact profile + recent email history | Read |
+| `cache_put` | Store a value in the agent cache with optional TTL and namespace | Write |
+| `cache_get` | Retrieve a value from the cache | Read |
+| `cache_list` | List cache keys, optionally filtered by namespace | Read |
+| `cache_delete` | Delete a cache entry | Write |
+| `cache_stats` | View cache statistics (entries, hits, misses, hit rate) | Read |
 
 ### System & Audit (4 tools)
 
@@ -79,6 +87,52 @@ A Python MCP (Model Context Protocol) server that acts as a lightweight CRM by i
 | `audit_get_logs` | Query the audit log (filter by tool, stage, errors) | Read |
 | `audit_trace_request` | Get the full lifecycle trace of a request by ID | Read |
 | `audit_confirm_delivery` | Confirm the chat agent received a tool result | Write |
+
+---
+
+## OAuth2 MCP Endpoint Security
+
+The `/mcp` endpoint can be protected with OAuth2 authentication, preventing unauthorized access.
+
+### How It Works
+
+When `MCP_CLIENT_ID` and `MCP_CLIENT_SECRET` are configured as secrets:
+
+1. **Discovery**: Clients query `/.well-known/oauth-authorization-server` for metadata
+2. **Authorization**: Clients redirect to `/authorize` with PKCE challenge
+3. **Token Exchange**: Clients exchange the authorization code at `/token` for a Bearer token
+4. **Authenticated Access**: All `/mcp` requests require `Authorization: Bearer <token>`
+
+Without these secrets, the endpoint remains open (backward-compatible).
+
+### Supported Flows
+
+- **Authorization Code + PKCE** — Used by Claude, ChatGPT, and browser-based clients
+- **Client Credentials** — Used by server-to-server integrations
+
+### Security Features
+
+- Credentials are only viewable/generatable in the development environment
+- The live/deployed app hides Client IDs and blocks credential generation
+- Tokens expire after 1 hour
+- Authorization codes expire after 5 minutes and are single-use
+- PKCE (S256) verification prevents code interception attacks
+- Constant-time comparison (HMAC) prevents timing attacks
+
+---
+
+## Test Endpoints
+
+The Settings UI provides one-click test buttons for all major services:
+
+| Test | Endpoint | Steps | Description |
+|------|----------|-------|-------------|
+| **Service Account** | `/api/service-account/test` | 3 | Verifies Google API connectivity and file access |
+| **MCP Tools** | `/api/mcp-tools/test` | 8 | Creates test tab, writes/reads data, cleans up |
+| **Gmail Send & Reply** | `/api/gmail-test/full` | 7 | Sends email, verifies delivery, sends reply, checks thread |
+| **Cache Pipeline** | `/api/cache/test` | 7 | Reads contacts, caches, creates jokes, drafts & sends email |
+| **CRM Contacts** | `/api/crm-contacts/test` | 10 | Tests all 8 CRM tools, writes results to dated tab |
+| **OAuth2 Auth** | Settings UI button | 3 | Verifies unauthenticated access is blocked |
 
 ---
 
@@ -104,30 +158,19 @@ Every tool response includes an `_audit` field with the `request_id`:
 }
 ```
 
-Use `audit_trace_request` with the request_id to see the full lifecycle. Use `audit_get_logs` to browse recent activity, filter by tool name, stage, or errors.
-
 ---
 
-## Connectivity Testing
+## Agent Cache System
 
-The server validates all service connections at startup and reports status:
+The in-memory agent cache enables fast batch processing workflows:
 
-```
-[OK]   service_account: email=your-sa@your-project.iam.gserviceaccount.com project=your-project
-[OK]   google_sheets: spreadsheet='CRM Data' tabs=['Sheet1', 'Deleted']
-[OK]   google_drive: authenticated as your-sa@your-project.iam.gserviceaccount.com
-[OK]   google_docs: Docs API service initialized successfully
-[OK]   gmail_api: Skipped — SMTP fallback mode is active
-[OK]   smtp: SMTP login successful for your-email@gmail.com
-Connectivity: OK (6/6 passed, 1234.56ms)
-```
-
-Status levels:
-- **ok**: All services connected
-- **degraded**: Non-critical services have issues (e.g., Gmail API unavailable but SMTP works)
-- **critical**: Core services failed (service account or Google Sheets) — tools will not work
-
-Use the `system_health_check` tool at any time to re-run all checks from the chat interface.
+- **TTL Expiration**: Default 30-minute TTL, configurable per entry
+- **LRU Eviction**: Automatic eviction when cache exceeds 10,000 entries
+- **Namespace Support**: Organize entries by namespace (e.g., `contacts`, `emails`)
+- **Bulk Operations**: List and delete entries by namespace
+- **Statistics**: Track hits, misses, and hit rate
+- **Thread-Safe**: Safe for concurrent access across MCP sessions
+- **Global Singleton**: Shared across all tool calls for cross-request persistence
 
 ---
 
@@ -167,60 +210,77 @@ Valid `status` values: `lead`, `prospect`, `customer`, `churned`
    - Google Docs API
 4. Download the service account JSON key (or copy the existing one)
 
-### 2. Gmail Auth — Choose Your Path
+### 2. Settings Dashboard (Recommended)
 
-**Path A — Google Workspace (recommended):**
+The easiest way to configure everything is through the **Settings UI** at the root path (`/`):
+
+1. **Upload Service Account**: Upload your Google Cloud service account JSON
+2. **Select CRM Sheet**: Browse and select a Google Sheet for CRM data
+3. **Configure Gmail OAuth**: Upload OAuth client credentials and authorize Gmail access
+4. **Enable MCP Auth**: Generate and configure OAuth2 credentials for endpoint protection
+
+### 3. Gmail Auth — Choose Your Path
+
+**Path C — OAuth2 (Recommended):**
+1. Create OAuth2 credentials in Google Cloud Console (Web Application type)
+2. Upload the Client ID and Secret in the Settings UI
+3. Click "Authorize Gmail" and complete the browser OAuth flow
+4. Tokens are stored securely in PostgreSQL and refresh automatically
+
+**Path A — Google Workspace Domain-Wide Delegation:**
 If your Gmail is on a Workspace domain (e.g., `user@yourdomain.com`):
-
 1. Go to Google Workspace Admin Console → Security → API Controls → Domain-wide Delegation
-2. Add the service account client ID with these scopes:
-   - `https://www.googleapis.com/auth/gmail.send`
-   - `https://www.googleapis.com/auth/gmail.readonly`
-   - `https://www.googleapis.com/auth/gmail.compose`
-3. Set `USE_SMTP_FALLBACK=false` and `DELEGATED_USER_EMAIL=user@yourdomain.com`
+2. Add the service account client ID with Gmail scopes
+3. Set `DELEGATED_USER_EMAIL=user@yourdomain.com`
 
-**Path B — Personal Gmail (SMTP fallback):**
+**Path B — SMTP Fallback:**
 If you use a personal `@gmail.com` account:
-
 1. Enable 2-Step Verification on your Google Account
 2. Generate an App Password at https://myaccount.google.com/apppasswords
 3. Set `USE_SMTP_FALLBACK=true`, `GMAIL_ADDRESS=your@gmail.com`, `GMAIL_APP_PASSWORD=xxxx xxxx xxxx xxxx`
 
-### 3. Replit Secrets
+### 4. MCP Endpoint Security (Recommended)
+
+To protect the `/mcp` endpoint with OAuth2:
+
+1. In the **Settings UI** (development environment), click **"Generate Credentials"** in the MCP Authentication card
+2. Copy the generated `MCP_CLIENT_ID` and `MCP_CLIENT_SECRET`
+3. Add them as **Replit Secrets** (Tools → Secrets)
+4. Restart the server
+5. In Claude's MCP connector **Advanced Settings**, enter the same Client ID and Client Secret
+
+### 5. Replit Secrets
 
 Add these as Replit Secrets (Tools → Secrets):
 
 | Secret | Required | Description |
 |--------|----------|-------------|
-| `GOOGLE_SERVICE_ACCOUNT_JSON` | Yes | Full JSON key content (paste entire JSON) |
-| `SPREADSHEET_ID` | Yes | Google Sheet ID from the URL |
-| `DELEGATED_USER_EMAIL` | Path A | Email to impersonate for Gmail API |
-| `USE_SMTP_FALLBACK` | Yes | `"true"` or `"false"` |
-| `GMAIL_ADDRESS` | Path B | Gmail address for SMTP sending |
-| `GMAIL_APP_PASSWORD` | Path B | Gmail App Password for SMTP |
-| `MCP_SERVER_PORT` | No | Default: `8080` |
+| `MCP_CLIENT_ID` | Recommended | OAuth2 Client ID for MCP endpoint protection |
+| `MCP_CLIENT_SECRET` | Recommended | OAuth2 Client Secret for MCP endpoint protection |
+| `MCP_SERVER_PORT` | No | Default: `5000` |
 
-### 4. Google Sheet Setup
+All other credentials (service account, OAuth tokens, spreadsheet selection) are managed through the **Settings UI** and stored in PostgreSQL.
 
-1. Create a new Google Sheet
-2. Add the header row exactly as shown in the schema above
-3. Copy the Sheet ID from the URL: `https://docs.google.com/spreadsheets/d/{THIS_PART}/edit`
-4. Share the sheet with the service account email (Editor access)
-5. Set the `SPREADSHEET_ID` secret in Replit
-
-### 5. Deploy on Replit
+### 6. Deploy on Replit
 
 1. Fork or import this repository into Replit
-2. Configure all secrets as described above
-3. Click **Run** — the server starts on port 8080
+2. Configure credentials via the Settings UI
+3. Click **Run** — the server starts on port 5000
 4. On startup, connectivity checks run automatically and log results
-5. Your MCP endpoint URL will be: `https://your-repl-name.your-username.repl.co/mcp`
+5. Your MCP endpoint URL will be shown on the Settings dashboard
 
 ---
 
 ## Connecting to MCP Clients
 
-### Claude Desktop
+### Claude (Web / Desktop)
+
+1. Go to Claude Settings → MCP Servers → Add
+2. Enter your MCP endpoint URL: `https://your-app.replit.app/mcp`
+3. In **Advanced Settings**, enter your `MCP_CLIENT_ID` and `MCP_CLIENT_SECRET`
+4. Claude will auto-discover the 30 tools
+
+### Claude Desktop (Config File)
 
 Add to your `claude_desktop_config.json`:
 
@@ -228,7 +288,7 @@ Add to your `claude_desktop_config.json`:
 {
   "mcpServers": {
     "google-workspace-crm": {
-      "url": "https://your-repl-name.your-username.repl.co/mcp"
+      "url": "https://your-app.replit.app/mcp"
     }
   }
 }
@@ -237,73 +297,55 @@ Add to your `claude_desktop_config.json`:
 ### Claude Code (CLI)
 
 ```bash
-claude mcp add google-workspace-crm --transport http https://your-repl-name.your-username.repl.co/mcp
+claude mcp add google-workspace-crm --transport http https://your-app.replit.app/mcp
 ```
 
-### ChatGPT (Custom GPT Actions / MCP Plugin)
+### ChatGPT
 
-ChatGPT supports MCP servers via its plugin/actions system. To connect:
-
+ChatGPT supports MCP servers via its plugin/actions system:
 1. In your Custom GPT configuration, go to **Actions**
-2. Import the MCP endpoint: `https://your-repl-name.your-username.repl.co/mcp`
-3. ChatGPT will auto-discover the available tools via the Streamable HTTP protocol
-4. Alternatively, you can use an MCP-to-OpenAPI bridge like [mcp-openapi-proxy](https://github.com/stainless-api/mcp-openapi-proxy) to expose the tools as an OpenAPI schema that ChatGPT natively consumes
+2. Import the MCP endpoint URL
+3. ChatGPT will auto-discover the available tools via Streamable HTTP
 
 ### Any MCP-Compatible Client
 
-The server uses **Streamable HTTP** transport. Any MCP client that supports this transport can connect using:
-
 ```
-Endpoint: https://your-repl-name.your-username.repl.co/mcp
+Endpoint: https://your-app.replit.app/mcp
 Transport: Streamable HTTP
+OAuth2 Metadata: https://your-app.replit.app/.well-known/oauth-authorization-server
+Token Endpoint: https://your-app.replit.app/token
 ```
-
----
-
-## Local Development
-
-```bash
-# Install dependencies
-pip install -r requirements.txt
-
-# Set environment variables (or use a .env file)
-export GOOGLE_SERVICE_ACCOUNT_JSON='{"type":"service_account",...}'
-export SPREADSHEET_ID='your-sheet-id'
-export USE_SMTP_FALLBACK='true'
-export GMAIL_ADDRESS='your@gmail.com'
-export GMAIL_APP_PASSWORD='xxxx xxxx xxxx xxxx'
-
-# Run the server
-python main.py
-```
-
-The server will start on `http://0.0.0.0:8080` with the MCP endpoint at `/mcp`.
 
 ---
 
 ## Project Structure
 
 ```
-├── main.py                     # MCP server entry point (25 tools, startup health check)
+├── main.py                     # MCP server entry point (30 tools, OAuth2 auth, startup checks)
 ├── config.py                   # Environment config loader
 ├── requirements.txt            # Python dependencies
-├── .replit                     # Replit run configuration
-├── replit.nix                  # Nix packages for Replit
 ├── tools/
-│   ├── __init__.py
-│   ├── sheets.py               # CRM tools (7) + generic sheet tools (7) — all audit-logged
-│   ├── gmail.py                # Gmail tools (5) + workflow tools (2) — all audit-logged
-│   └── workspace.py            # Spreadsheet/Doc creation (4) + audit tools (3)
+│   ├── sheets.py               # CRM tools (8) + generic sheet tools (7)
+│   ├── gmail.py                # Gmail tools (5) + workflow tools (2)
+│   ├── workspace.py            # Spreadsheet/Doc creation (4) + audit tools (3)
+│   └── cache.py                # Agent cache tools (5)
 ├── services/
-│   ├── __init__.py
-│   ├── google_auth.py          # Service account credential loading (Sheets, Drive, Gmail, Docs)
-│   ├── sheets_client.py        # gspread client with caching, rate limiting, generic ops
+│   ├── google_auth.py          # Service account credential loading
+│   ├── sheets_client.py        # gspread client with caching & rate limiting
 │   ├── gmail_client.py         # Gmail API / SMTP client wrapper
-│   ├── docs_client.py          # Google Docs + new spreadsheet creation via Drive API
-│   ├── audit_logger.py         # 5-stage audit log with in-memory ring buffer
+│   ├── docs_client.py          # Google Docs + Drive API client
+│   ├── cache.py                # Thread-safe agent cache (TTL, LRU, namespaces)
+│   ├── mcp_auth.py             # OAuth2 auth for MCP endpoint (PKCE, tokens)
+│   ├── audit_logger.py         # 5-stage audit log with ring buffer
 │   └── health_check.py         # Connectivity testing for all Google services
+├── web/
+│   ├── routes.py               # Settings UI routes & test endpoints
+│   ├── settings_store.py       # PostgreSQL-backed settings storage
+│   ├── oauth.py                # Gmail OAuth2 flow handler
+│   ├── sheets_browser.py       # Google Sheets browser for selection UI
+│   └── templates/
+│       └── settings.html       # Settings dashboard UI
 └── models/
-    ├── __init__.py
     └── contact.py              # Pydantic models
 ```
 
@@ -313,6 +355,7 @@ The server will start on `http://0.0.0.0:8080` with the MCP endpoint at `/mcp`.
 
 - Google Sheets API: 60 requests/minute (gspread default) — the server enforces this with a token-bucket rate limiter at 55/min
 - Sheet data is cached for 30 seconds to minimize API calls on repeated list/search operations
+- Agent cache provides 30-minute TTL with 10,000 entry max and LRU eviction
 - Audit log keeps last 500 entries in an in-memory ring buffer
 - All timestamps are ISO 8601 UTC
 
