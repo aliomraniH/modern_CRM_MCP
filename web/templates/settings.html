@@ -354,6 +354,12 @@ const SHEET_ID = "{{sheet_id}}";
 const REDIRECT_URI = "{{redirect_uri}}";
 const ADMIN_TOKEN = "{{admin_token}}";
 
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = String(str);
+  return div.innerHTML;
+}
+
 function adminHeaders(extra = {}) {
   return { "X-Admin-Token": ADMIN_TOKEN, "Content-Type": "application/json", ...extra };
 }
@@ -443,11 +449,11 @@ async function generateMcpCredentials() {
         <p style="font-size:13px;font-weight:600;color:#1a73e8;margin-bottom:8px">Generated Credentials — copy these now!</p>
         <div style="margin-bottom:8px">
           <strong style="font-size:12px">MCP_CLIENT_ID:</strong><br>
-          <code style="font-size:13px;background:#fff;padding:4px 8px;border-radius:4px;display:inline-block;margin-top:4px;user-select:all">${data.client_id}</code>
+          <code style="font-size:13px;background:#fff;padding:4px 8px;border-radius:4px;display:inline-block;margin-top:4px;user-select:all">${escapeHtml(data.client_id)}</code>
         </div>
         <div style="margin-bottom:12px">
           <strong style="font-size:12px">MCP_CLIENT_SECRET:</strong><br>
-          <code style="font-size:13px;background:#fff;padding:4px 8px;border-radius:4px;display:inline-block;margin-top:4px;user-select:all">${data.client_secret}</code>
+          <code style="font-size:13px;background:#fff;padding:4px 8px;border-radius:4px;display:inline-block;margin-top:4px;user-select:all">${escapeHtml(data.client_secret)}</code>
         </div>
         <p style="font-size:12px;color:#5f6368;margin-top:8px">
           <strong>Next steps:</strong> Go to your Replit project's Secrets tab and add these two values as
@@ -456,7 +462,7 @@ async function generateMcpCredentials() {
         </p>
       </div>`;
   } catch (e) {
-    resultEl.innerHTML = '<p class="error-msg" style="margin-top:12px">Error: ' + e.message + '</p>';
+    resultEl.innerHTML = '<p class="error-msg" style="margin-top:12px">Error: ' + escapeHtml(e.message) + '</p>';
   }
 }
 
@@ -487,7 +493,7 @@ async function testMcpAuth() {
     html += '</div>';
     resultEl.innerHTML = html;
   } catch (e) {
-    resultEl.innerHTML = '<p class="error-msg" style="margin-top:8px">Error: ' + e.message + '</p>';
+    resultEl.innerHTML = '<p class="error-msg" style="margin-top:8px">Error: ' + escapeHtml(e.message) + '</p>';
   }
 }
 
@@ -501,7 +507,7 @@ async function testCache() {
     const resp = await fetch("/api/cache/test");
     const data = await resp.json();
     if (data.status === "error" && data.message) {
-      resultEl.innerHTML = `<div style="background:#fce8e6;border:1px solid #f5c6cb;border-radius:8px;padding:12px 16px;margin-top:12px;font-size:13px"><strong style="color:#c5221f">Test failed</strong><br>${data.message}</div>`;
+      resultEl.innerHTML = `<div style="background:#fce8e6;border:1px solid #f5c6cb;border-radius:8px;padding:12px 16px;margin-top:12px;font-size:13px"><strong style="color:#c5221f">Test failed</strong><br>${escapeHtml(data.message)}</div>`;
       return;
     }
     let html = '<div style="margin-top:12px;border:1px solid #dadce0;border-radius:8px;overflow:hidden">';
@@ -562,7 +568,7 @@ async function testCache() {
       : `<p style="font-size:13px;color:#c5221f;margin-top:8px;font-weight:600">${data.passed}/${data.total} steps passed, ${data.failed} failed</p>`;
     resultEl.innerHTML = html + summary;
   } catch (e) {
-    resultEl.innerHTML = '<p class="error-msg" style="margin-top:12px">Error: ' + e.message + '</p>';
+    resultEl.innerHTML = '<p class="error-msg" style="margin-top:12px">Error: ' + escapeHtml(e.message) + '</p>';
   }
 }
 
@@ -574,7 +580,7 @@ async function testCrmContacts() {
     const resp = await fetch("/api/crm-contacts/test");
     const data = await resp.json();
     if (data.status === "error" && data.message) {
-      resultEl.innerHTML = `<div style="background:#fce8e6;border:1px solid #f5c6cb;border-radius:8px;padding:12px 16px;margin-top:12px;font-size:13px"><strong style="color:#c5221f">Test failed</strong><br>${data.message}</div>`;
+      resultEl.innerHTML = `<div style="background:#fce8e6;border:1px solid #f5c6cb;border-radius:8px;padding:12px 16px;margin-top:12px;font-size:13px"><strong style="color:#c5221f">Test failed</strong><br>${escapeHtml(data.message)}</div>`;
       return;
     }
     let html = '<div style="margin-top:12px;border:1px solid #dadce0;border-radius:8px;overflow:hidden">';
@@ -642,7 +648,7 @@ async function testCrmContacts() {
       : `<p style="font-size:13px;color:#c5221f;margin-top:8px;font-weight:600">${data.passed}/${data.total} steps passed, ${data.failed} failed</p>`;
     resultEl.innerHTML = html + summary;
   } catch (e) {
-    resultEl.innerHTML = '<p class="error-msg" style="margin-top:12px">Error: ' + e.message + '</p>';
+    resultEl.innerHTML = '<p class="error-msg" style="margin-top:12px">Error: ' + escapeHtml(e.message) + '</p>';
   }
 }
 
@@ -723,13 +729,13 @@ function handleSaFileSelect(input) {
       const resp = await fetch("/api/service-account", adminPostOpts({service_account: jsonData}));
       const data = await resp.json();
       if (data.error) {
-        msgEl.innerHTML = `<p class="error-msg">${data.error}</p>`;
+        msgEl.innerHTML = `<p class="error-msg">${escapeHtml(data.error)}</p>`;
       } else {
-        msgEl.innerHTML = `<p class="success-msg">Service account saved! Email: ${data.email}</p>`;
+        msgEl.innerHTML = `<p class="success-msg">Service account saved! Email: ${escapeHtml(data.email)}</p>`;
         setTimeout(() => location.reload(), 1500);
       }
     } catch (err) {
-      msgEl.innerHTML = `<p class="error-msg">Network error: ${err.message}</p>`;
+      msgEl.innerHTML = `<p class="error-msg">Network error: ${escapeHtml(err.message)}</p>`;
     }
   };
   reader.readAsText(file);
@@ -742,7 +748,7 @@ async function removeServiceAccount() {
     const data = await resp.json();
     if (data.error) {
       const msgEl = document.getElementById("saMsg");
-      if (msgEl) msgEl.innerHTML = `<p class="error-msg">${data.error}</p>`;
+      if (msgEl) msgEl.innerHTML = `<p class="error-msg">${escapeHtml(data.error)}</p>`;
     } else {
       location.reload();
     }
@@ -761,7 +767,7 @@ async function testServiceAccount() {
     if (data.status === "error" && data.message) {
       resultEl.innerHTML = `
         <div style="background:#fce8e6;border:1px solid #f5c6cb;border-radius:8px;padding:12px 16px;margin-top:10px;font-size:13px">
-          <strong style="color:#c5221f">Test failed</strong><br>${data.message}
+          <strong style="color:#c5221f">Test failed</strong><br>${escapeHtml(data.message)}
         </div>`;
       return;
     }
@@ -793,7 +799,7 @@ async function testServiceAccount() {
       : `<p style="font-size:13px;color:#c5221f;margin-top:8px;font-weight:600">${data.passed}/${data.total} services passed, ${data.failed} failed</p>`;
     resultEl.innerHTML = html + summary;
   } catch (e) {
-    resultEl.innerHTML = '<p class="error-msg" style="margin-top:10px">Error: ' + e.message + '</p>';
+    resultEl.innerHTML = '<p class="error-msg" style="margin-top:10px">Error: ' + escapeHtml(e.message) + '</p>';
   }
 }
 
@@ -975,17 +981,17 @@ function handleOAuthFileSelect(input) {
       try {
         data = JSON.parse(text);
       } catch (parseErr) {
-        msgEl.innerHTML = `<p class="error-msg">Server error (${resp.status}): ${text.substring(0, 200)}</p>`;
+        msgEl.innerHTML = `<p class="error-msg">Server error (${resp.status}): ${escapeHtml(text.substring(0, 200))}</p>`;
         return;
       }
       if (data.error) {
-        msgEl.innerHTML = `<p class="error-msg">${data.error}</p>`;
+        msgEl.innerHTML = `<p class="error-msg">${escapeHtml(data.error)}</p>`;
       } else {
         msgEl.innerHTML = '<p class="success-msg">OAuth credentials saved! Click "Connect Gmail" to authorize.</p>';
         setTimeout(() => location.reload(), 1500);
       }
     } catch (err) {
-      msgEl.innerHTML = `<p class="error-msg">Network error: ${err.message}</p>`;
+      msgEl.innerHTML = `<p class="error-msg">Network error: ${escapeHtml(err.message)}</p>`;
     }
   };
   reader.readAsText(file);
@@ -1006,17 +1012,17 @@ async function saveOAuthCredentials() {
     try {
       data = JSON.parse(text);
     } catch (parseErr) {
-      msg.innerHTML = `<p class="error-msg">Server returned unexpected response (${resp.status}): ${text.substring(0, 200)}</p>`;
+      msg.innerHTML = `<p class="error-msg">Server returned unexpected response (${resp.status}): ${escapeHtml(text.substring(0, 200))}</p>`;
       return;
     }
     if (data.error) {
-      msg.innerHTML = `<p class="error-msg">${data.error}</p>`;
+      msg.innerHTML = `<p class="error-msg">${escapeHtml(data.error)}</p>`;
     } else {
       msg.innerHTML = '<p class="success-msg">Saved! Click "Connect Gmail" to authorize.</p>';
       setTimeout(() => location.reload(), 1500);
     }
   } catch (e) {
-    msg.innerHTML = `<p class="error-msg">Network error: ${e.message}</p>`;
+    msg.innerHTML = `<p class="error-msg">Network error: ${escapeHtml(e.message)}</p>`;
   }
 }
 
@@ -1034,7 +1040,7 @@ async function connectGmail() {
     }
     const data = await resp.json();
     if (data.error) {
-      if (msgEl) msgEl.innerHTML = '<p class="error-msg">' + data.error + '</p>';
+      if (msgEl) msgEl.innerHTML = '<p class="error-msg">' + escapeHtml(data.error) + '</p>';
       return;
     }
     if (data.auth_url) {
@@ -1091,11 +1097,11 @@ async function testGmailConnection() {
       resultEl.innerHTML = `
         <div style="background:#fce8e6;border:1px solid #f5c6cb;border-radius:8px;padding:12px 16px;margin-bottom:12px;font-size:13px">
           <strong style="color:#c5221f">Connection failed</strong><br>
-          ${data.message}
+          ${escapeHtml(data.message)}
         </div>`;
     }
   } catch (e) {
-    resultEl.innerHTML = '<p class="error-msg">Error: ' + e.message + '</p>';
+    resultEl.innerHTML = '<p class="error-msg">Error: ' + escapeHtml(e.message) + '</p>';
   }
 }
 
@@ -1107,7 +1113,7 @@ async function testGmailFull() {
     const resp = await fetch("/api/gmail-test/full");
     const data = await resp.json();
     if (data.status === "error" && data.message) {
-      resultEl.innerHTML = `<div style="background:#fce8e6;border:1px solid #f5c6cb;border-radius:8px;padding:12px 16px;margin-top:12px;font-size:13px"><strong style="color:#c5221f">Test failed</strong><br>${data.message}</div>`;
+      resultEl.innerHTML = `<div style="background:#fce8e6;border:1px solid #f5c6cb;border-radius:8px;padding:12px 16px;margin-top:12px;font-size:13px"><strong style="color:#c5221f">Test failed</strong><br>${escapeHtml(data.message)}</div>`;
       return;
     }
     let html = '<div style="margin-top:12px;border:1px solid #dadce0;border-radius:8px;overflow:hidden">';
@@ -1172,7 +1178,7 @@ async function testGmailFull() {
       : `<p style="font-size:13px;color:#c5221f;margin-top:8px;font-weight:600">${data.passed}/${data.total} steps passed, ${data.failed} failed</p>`;
     resultEl.innerHTML = html + summary;
   } catch (e) {
-    resultEl.innerHTML = '<p class="error-msg" style="margin-top:12px">Error: ' + e.message + '</p>';
+    resultEl.innerHTML = '<p class="error-msg" style="margin-top:12px">Error: ' + escapeHtml(e.message) + '</p>';
   }
 }
 
@@ -1220,7 +1226,7 @@ async function testMcpTools() {
     const resp = await fetch("/api/mcp-tools/test");
     const data = await resp.json();
     if (data.status === "error" && data.message) {
-      resultEl.innerHTML = `<div style="background:#fce8e6;border:1px solid #f5c6cb;border-radius:8px;padding:12px 16px;margin-top:12px;font-size:13px"><strong style="color:#c5221f">Test failed</strong><br>${data.message}</div>`;
+      resultEl.innerHTML = `<div style="background:#fce8e6;border:1px solid #f5c6cb;border-radius:8px;padding:12px 16px;margin-top:12px;font-size:13px"><strong style="color:#c5221f">Test failed</strong><br>${escapeHtml(data.message)}</div>`;
       return;
     }
     let html = '<div style="margin-top:12px;border:1px solid #dadce0;border-radius:8px;overflow:hidden">';
@@ -1269,7 +1275,7 @@ async function testMcpTools() {
       : `<p style="font-size:13px;color:#c5221f;margin-top:8px;font-weight:600">${data.passed}/${data.total} steps passed, ${data.failed} failed</p>`;
     resultEl.innerHTML = html + summary;
   } catch (e) {
-    resultEl.innerHTML = '<p class="error-msg" style="margin-top:12px">Error: ' + e.message + '</p>';
+    resultEl.innerHTML = '<p class="error-msg" style="margin-top:12px">Error: ' + escapeHtml(e.message) + '</p>';
   }
 }
 
@@ -1312,7 +1318,7 @@ async function browseSheets() {
     const resp = await fetch("/api/sheets");
     const data = await resp.json();
     if (data.error) {
-      listEl.innerHTML = `<p class="error-msg">${data.error}</p>`;
+      listEl.innerHTML = `<p class="error-msg">${escapeHtml(data.error)}</p>`;
       return;
     }
     if (!data.sheets || data.sheets.length === 0) {
@@ -1323,10 +1329,10 @@ async function browseSheets() {
     for (const sheet of data.sheets) {
       const selected = sheet.id === SHEET_ID ? " selected" : "";
       const date = sheet.modified ? new Date(sheet.modified).toLocaleDateString() : "";
-      html += `<div class="sheet-item${selected}" onclick="selectSheet('${sheet.id}', '${sheet.name.replace(/'/g, "\\'")}')">
+      html += `<div class="sheet-item${selected}" onclick="selectSheet('${escapeHtml(sheet.id)}', '${escapeHtml(sheet.name).replace(/'/g, "\\'")}')">
         <div>
-          <div class="sheet-name">${sheet.name}</div>
-          <div class="sheet-meta">${date}${sheet.owner ? " &middot; " + sheet.owner : ""}</div>
+          <div class="sheet-name">${escapeHtml(sheet.name)}</div>
+          <div class="sheet-meta">${escapeHtml(date)}${sheet.owner ? " &middot; " + escapeHtml(sheet.owner) : ""}</div>
         </div>
         ${selected ? '<span class="status-badge status-connected">Current</span>' : '<button class="btn btn-secondary" style="padding:6px 12px;font-size:12px">Select</button>'}
       </div>`;
@@ -1334,7 +1340,7 @@ async function browseSheets() {
     html += '</div>';
     listEl.innerHTML = html;
   } catch (e) {
-    listEl.innerHTML = `<p class="error-msg">Error loading sheets: ${e.message}</p>`;
+    listEl.innerHTML = `<p class="error-msg">Error loading sheets: ${escapeHtml(e.message)}</p>`;
   }
 }
 

@@ -94,11 +94,10 @@ def validate_auth_code(
         if not code_verifier:
             return False
         method = info.get("code_challenge_method", "S256")
-        if method == "S256":
-            digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
-            computed = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
-        else:
-            computed = code_verifier
+        if method != "S256":
+            return False
+        digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
+        computed = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
         if not hmac.compare_digest(computed, info["code_challenge"]):
             return False
     return True

@@ -160,7 +160,7 @@ async def api_save_oauth_client(request: Request):
         return JSONResponse({"status": "saved"})
     except Exception as e:
         logger.exception("Error saving OAuth client config")
-        return JSONResponse({"error": str(e)}, status_code=500)
+        return JSONResponse({"error": "Failed to save OAuth client configuration. Check server logs."}, status_code=500)
 
 
 async def auth_gmail_start(request: Request):
@@ -180,7 +180,6 @@ async def auth_callback(request: Request):
     error_desc = request.query_params.get("error_description", "")
 
     logger.info(f"OAuth callback received: code={'yes' if code else 'no'}, error={error or 'none'}, state={'yes' if state else 'no'}")
-    logger.info(f"OAuth callback URL: {request.url}")
     logger.info(f"Expected redirect URI: {oauth.get_redirect_uri()}")
 
     if error:
@@ -238,7 +237,7 @@ async def api_delete_oauth_client(request: Request):
         return JSONResponse({"status": "deleted"})
     except Exception as e:
         logger.exception("Error deleting OAuth client config")
-        return JSONResponse({"error": str(e)}, status_code=500)
+        return JSONResponse({"error": "Failed to delete OAuth client configuration. Check server logs."}, status_code=500)
 
 
 async def api_oauth_client_info(request: Request):
@@ -801,7 +800,7 @@ async def api_upload_service_account(request: Request):
         })
     except Exception as e:
         logger.exception("Error saving service account")
-        return JSONResponse({"error": str(e)}, status_code=500)
+        return JSONResponse({"error": "Failed to save service account. Check server logs."}, status_code=500)
 
 
 async def api_service_account_info(request: Request):
@@ -833,7 +832,7 @@ async def api_delete_service_account(request: Request):
         return JSONResponse({"status": "deleted"})
     except Exception as e:
         logger.exception("Error deleting service account")
-        return JSONResponse({"error": str(e)}, status_code=500)
+        return JSONResponse({"error": "Failed to delete service account. Check server logs."}, status_code=500)
 
 
 async def api_list_sheets(request: Request):
@@ -842,7 +841,7 @@ async def api_list_sheets(request: Request):
         return JSONResponse({"sheets": sheets})
     except Exception as e:
         logger.exception("Error listing sheets")
-        return JSONResponse({"error": str(e)}, status_code=500)
+        return JSONResponse({"error": "Failed to list sheets. Check server logs."}, status_code=500)
 
 
 async def api_select_sheet(request: Request):
@@ -858,7 +857,8 @@ async def api_select_sheet(request: Request):
         settings_store.save_selected_spreadsheet(sheet_id, sheet_name)
         return JSONResponse({"status": "selected", "id": sheet_id, "name": sheet_name})
     except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=500)
+        logger.exception("Error selecting sheet")
+        return JSONResponse({"error": "Failed to select sheet. Check server logs."}, status_code=500)
 
 
 async def api_sheet_tabs(request: Request):
@@ -869,7 +869,8 @@ async def api_sheet_tabs(request: Request):
         tabs = sheets_browser.get_spreadsheet_tabs(sheet_id)
         return JSONResponse({"tabs": tabs})
     except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=500)
+        logger.exception("Error loading sheet tabs")
+        return JSONResponse({"error": "Failed to load sheet tabs. Check server logs."}, status_code=500)
 
 
 async def api_test_crm_contacts(request: Request):
