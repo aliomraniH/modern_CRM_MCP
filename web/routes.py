@@ -120,7 +120,25 @@ async def settings_page(request: Request):
     return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
 
+def _admin_required_get(request: Request):
+    """Check admin token for GET endpoints (token passed as query param or header)."""
+    if _check_admin_token(request):
+        return None
+    # For GET requests, also check query param since JS fetch may pass it there
+    token = request.query_params.get("admin_token", "")
+    import hmac
+    if token and hmac.compare_digest(token, _admin_token):
+        return None
+    return JSONResponse(
+        {"error": "Unauthorized. Admin token required."},
+        status_code=403,
+    )
+
+
 async def api_status(request: Request):
+    auth_error = _admin_required_get(request)
+    if auth_error:
+        return auth_error
     sa_info = _get_service_account_info()
     gmail_tokens = settings_store.get_gmail_oauth_tokens()
     selected_sheet = settings_store.get_selected_spreadsheet()
@@ -241,6 +259,9 @@ async def api_delete_oauth_client(request: Request):
 
 
 async def api_oauth_client_info(request: Request):
+    auth_error = _admin_required_get(request)
+    if auth_error:
+        return auth_error
     summary = oauth.get_oauth_client_summary()
     if summary:
         return JSONResponse({"configured": True, **summary})
@@ -248,6 +269,9 @@ async def api_oauth_client_info(request: Request):
 
 
 async def api_test_gmail(request: Request):
+    auth_error = _admin_required_get(request)
+    if auth_error:
+        return auth_error
     try:
         from web.oauth import get_gmail_credentials
         creds = get_gmail_credentials()
@@ -270,6 +294,9 @@ async def api_test_gmail(request: Request):
 
 
 async def api_test_gmail_full(request: Request):
+    auth_error = _admin_required_get(request)
+    if auth_error:
+        return auth_error
     import time
     from datetime import datetime, timezone
     steps = []
@@ -459,6 +486,9 @@ async def api_test_gmail_full(request: Request):
 
 
 async def api_test_cache(request: Request):
+    auth_error = _admin_required_get(request)
+    if auth_error:
+        return auth_error
     import time
     import random
     from datetime import datetime, timezone
@@ -608,6 +638,9 @@ async def api_test_cache(request: Request):
 
 
 async def api_test_service_account(request: Request):
+    auth_error = _admin_required_get(request)
+    if auth_error:
+        return auth_error
     try:
         import time
         from services.health_check import check_service_account, check_google_sheets, check_google_docs
@@ -683,6 +716,9 @@ async def api_test_service_account(request: Request):
 
 
 async def api_test_mcp_tools(request: Request):
+    auth_error = _admin_required_get(request)
+    if auth_error:
+        return auth_error
     import time
     steps = []
 
@@ -804,6 +840,9 @@ async def api_upload_service_account(request: Request):
 
 
 async def api_service_account_info(request: Request):
+    auth_error = _admin_required_get(request)
+    if auth_error:
+        return auth_error
     sa_info = _get_service_account_info()
     if sa_info:
         if os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON"):
@@ -836,6 +875,9 @@ async def api_delete_service_account(request: Request):
 
 
 async def api_list_sheets(request: Request):
+    auth_error = _admin_required_get(request)
+    if auth_error:
+        return auth_error
     try:
         sheets = sheets_browser.list_spreadsheets()
         return JSONResponse({"sheets": sheets})
@@ -862,6 +904,9 @@ async def api_select_sheet(request: Request):
 
 
 async def api_sheet_tabs(request: Request):
+    auth_error = _admin_required_get(request)
+    if auth_error:
+        return auth_error
     sheet_id = request.query_params.get("id", "")
     if not sheet_id:
         return JSONResponse({"error": "Sheet ID required"}, status_code=400)
@@ -874,6 +919,9 @@ async def api_sheet_tabs(request: Request):
 
 
 async def api_test_crm_contacts(request: Request):
+    auth_error = _admin_required_get(request)
+    if auth_error:
+        return auth_error
     from datetime import datetime, timezone
     steps = []
 

@@ -12,6 +12,8 @@ logger = logging.getLogger(__name__)
 
 TOKEN_EXPIRY_SECONDS = 3600
 AUTH_CODE_EXPIRY_SECONDS = 300
+MAX_ACTIVE_TOKENS = 1000
+MAX_AUTH_CODES = 500
 
 _active_tokens: dict[str, dict] = {}
 _auth_codes: dict[str, dict] = {}
@@ -58,6 +60,12 @@ def create_auth_code(
     state: Optional[str] = None,
     scope: Optional[str] = None,
 ) -> str:
+    _cleanup_expired_codes()
+    # Enforce max capacity
+    if len(_auth_codes) >= MAX_AUTH_CODES:
+        oldest = sorted(_auth_codes.items(), key=lambda x: x[1]["created_at"])
+        for old_code, _ in oldest[:len(_auth_codes) - MAX_AUTH_CODES + 1]:
+            del _auth_codes[old_code]
     code = secrets.token_hex(32)
     now = time.time()
     _auth_codes[code] = {
@@ -70,7 +78,6 @@ def create_auth_code(
         "created_at": now,
         "expires_at": now + AUTH_CODE_EXPIRY_SECONDS,
     }
-    _cleanup_expired_codes()
     return code
 
 
@@ -109,6 +116,12 @@ def consume_auth_code(code: str) -> Optional[dict]:
 
 
 def issue_token(client_id: str) -> dict:
+    _cleanup_expired()
+    # Enforce max capacity — evict oldest tokens if at limit
+    if len(_active_tokens) >= MAX_ACTIVE_TOKENS:
+        oldest = sorted(_active_tokens.items(), key=lambda x: x[1]["issued_at"])
+        for old_token, _ in oldest[:len(_active_tokens) - MAX_ACTIVE_TOKENS + 1]:
+            del _active_tokens[old_token]
     token = secrets.token_hex(32)
     now = time.time()
     _active_tokens[token] = {
@@ -116,7 +129,6 @@ def issue_token(client_id: str) -> dict:
         "issued_at": now,
         "expires_at": now + TOKEN_EXPIRY_SECONDS,
     }
-    _cleanup_expired()
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -125,6 +137,7 @@ def issue_token(client_id: str) -> dict:
 
 
 def validate_token(token: str) -> bool:
+    _cleanup_expired()
     info = _active_tokens.get(token)
     if not info:
         return False
