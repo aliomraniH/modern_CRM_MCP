@@ -247,10 +247,25 @@ _TOKEN_RATE_LIMIT_MAX = 10
 _TOKEN_RATE_LIMIT_WINDOW = 60
 
 
+_TOKEN_RATE_LIMIT_MAX_IPS = 500
+
+
 def _check_token_rate_limit(request: Request) -> Optional[JSONResponse]:
     client_ip = request.client.host if request.client else "unknown"
     now = _time.time()
     window_start = now - _TOKEN_RATE_LIMIT_WINDOW
+
+    # Proactively clean up stale entries to prevent memory growth
+    if len(_token_rate_limit) > _TOKEN_RATE_LIMIT_MAX_IPS:
+        stale = [ip for ip, ts in _token_rate_limit.items() if not any(t > window_start for t in ts)]
+        for ip in stale:
+            del _token_rate_limit[ip]
+        # If still too large after cleanup, drop oldest entries
+        if len(_token_rate_limit) > _TOKEN_RATE_LIMIT_MAX_IPS:
+            excess = len(_token_rate_limit) - _TOKEN_RATE_LIMIT_MAX_IPS
+            for ip in list(_token_rate_limit.keys())[:excess]:
+                del _token_rate_limit[ip]
+
     timestamps = _token_rate_limit.get(client_ip, [])
     timestamps = [t for t in timestamps if t > window_start]
     if len(timestamps) >= _TOKEN_RATE_LIMIT_MAX:
@@ -261,11 +276,6 @@ def _check_token_rate_limit(request: Request) -> Optional[JSONResponse]:
         )
     timestamps.append(now)
     _token_rate_limit[client_ip] = timestamps
-    if len(_token_rate_limit) > 1000:
-        cutoff = now - _TOKEN_RATE_LIMIT_WINDOW * 2
-        stale = [ip for ip, ts in _token_rate_limit.items() if not any(t > cutoff for t in ts)]
-        for ip in stale:
-            del _token_rate_limit[ip]
     return None
 
 
@@ -384,7 +394,8 @@ def _is_dev_request(request: Request) -> bool:
         return False
     if os.environ.get("REPLIT_DEV_DOMAIN"):
         return True
-    return True
+    # Default to False for non-Replit environments to avoid exposing dev features
+    return False
 
 
 async def api_mcp_auth_status(request: Request):
@@ -440,6 +451,7 @@ class SecurityHeadersMiddleware:
                     (b"x-xss-protection", b"1; mode=block"),
                     (b"referrer-policy", b"strict-origin-when-cross-origin"),
                     (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
+                    (b"content-security-policy", b"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'"),
                 ]
                 existing = list(message.get("headers", []))
                 existing.extend(security_headers)
